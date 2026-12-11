@@ -62,7 +62,7 @@ x = np.linspace(0.0, 2*np.pi, 64, dtype=np.float32)
 f1d = np.sin(x)
 
 y = np.linspace(0.0, np.pi, 32, dtype=np.float32)
-f2d = np.outer(np.sin(x), np.cos(y)).astype(np.float32)
+f2d = np.outer(np.cos(y), np.sin(x)).astype(np.float32)
 
 with tempfile.TemporaryDirectory() as tmpdir:
     write_hdf_data(Path(tmpdir) / "out1d.h5", f1d, x)

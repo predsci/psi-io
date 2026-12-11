@@ -632,7 +632,7 @@ def wrhdf_2d(hdf_filename: PathLike,
     >>> from psi_io import wrhdf_2d, rdhdf_2d
     >>> x = np.linspace(0.0, 2*np.pi, 64, dtype=np.float32)
     >>> y = np.linspace(0.0, np.pi, 32, dtype=np.float32)
-    >>> f = np.outer(np.sin(x), np.cos(y)).astype(np.float32)
+    >>> f = np.outer(np.cos(y), np.sin(x)).astype(np.float32)
     >>> with tempfile.TemporaryDirectory() as d:
     ...     wrhdf_2d(Path(d) / "out.h5", x, y, f)
     ...     x2, y2, f2 = rdhdf_2d(Path(d) / "out.h5")
@@ -1777,10 +1777,15 @@ def sp_interpolate_slice_from_hdf(*xi, **kwargs):
     three of them are scalars, and the only keyword argument given is
     ``dataset_id`` (``return_scales`` is ignored), the work is delegated to
     :func:`np_interpolate_slice_from_hdf` (with ``bounds_error=True``), which
-    is faster, and the result is returned as ``float64``.  Every other call
-    (value ranges, other keyword arguments, or no fixed dimension) uses
-    :class:`~scipy.interpolate.RegularGridInterpolator`.  Either way, a fixed
-    value outside the range of its scale raises :exc:`ValueError`.
+    is faster, and the result is returned as ``float64``.  On this path the
+    interpolation arithmetic runs in the dataset's own precision and the result
+    is only then cast to ``float64``, so for ``float32`` files the values can
+    differ from a ``float64`` computation by about ``1e-5`` (relative).  This
+    path does not require SciPy.  Every other call (value ranges, other keyword
+    arguments, or no fixed dimension) uses
+    :class:`~scipy.interpolate.RegularGridInterpolator` and computes in
+    ``float64``.  Either way, a fixed value outside the range of its scale
+    raises :exc:`ValueError`.
 
     .. note::
        The returned slice is Fortran-ordered, *e.g.* radial slices have shape
@@ -1788,9 +1793,9 @@ def sp_interpolate_slice_from_hdf(*xi, **kwargs):
        :math:`(n_r, n_\theta)`.
 
     .. note::
-       :class:`~scipy.interpolate.RegularGridInterpolator` casts all input data
-       to ``float64`` internally.  PSI HDF datasets stored as ``float32`` will
-       therefore be upcast during interpolation.
+       On the SciPy path, :class:`~scipy.interpolate.RegularGridInterpolator`
+       casts all input data to ``float64`` internally.  PSI HDF datasets stored
+       as ``float32`` will therefore be upcast during interpolation.
 
     Examples
     --------
@@ -1809,7 +1814,7 @@ def sp_interpolate_slice_from_hdf(*xi, **kwargs):
 
     >>> point_value, *_ = sp_interpolate_slice_from_hdf(filepath, 1, pi/2, pi)
     >>> point_value
-    np.float64(-0.20146621106799947)
+    np.float64(-0.20146720111370087)
     """
     filepath, *args = xi
     kwargs.pop('return_scales', None)
@@ -2389,7 +2394,8 @@ def _read_h5_data(ifile: PathLike, /,
         data = hdf[dataset_id or PSI_DATA_ID['h5']]
         # read_direct is only valid for non-scalar, non-empty numeric datasets
         if data.shape and data.size and data.dtype.kind in 'iufb':
-            dataset = np.empty(data.shape, data.dtype)
+            dt = data.dtype.newbyteorder('=') if data.dtype.isnative else data.dtype
+            dataset = np.empty(data.shape, dt)
             data.read_direct(dataset)
         else:
             dataset = data[:]

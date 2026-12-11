@@ -73,6 +73,30 @@ def test_read_hdf_data_non_fast_path_datasets(tmp_path):
     assert be.dtype == np.dtype(">f8")
 
 
+@pytest.mark.h5
+@pytest.mark.parametrize("dtype", ["float32", "float64", "int32"])
+def test_read_hdf_data_native_dtype_matches_h5py(tmp_path, dtype):
+    path = tmp_path / "native.h5"
+    data = np.arange(12).reshape(3, 4).astype(dtype)
+    with h5.File(path, "w") as f:
+        f.create_dataset("Data", data=data)
+        expected = f["Data"][:]
+    out = read_hdf_data(path, return_scales=False)
+    assert repr(out.dtype) == repr(expected.dtype)
+    assert out.dtype.byteorder == expected.dtype.byteorder
+
+
+@pytest.mark.h5
+def test_read_hdf_data_big_endian_keeps_byte_order(tmp_path):
+    path = tmp_path / "be.h5"
+    with h5.File(path, "w") as f:
+        f.create_dataset("Data", data=np.arange(6, dtype=">f8").reshape(2, 3))
+        expected = f["Data"][:]
+    out = read_hdf_data(path, return_scales=False)
+    assert out.dtype == expected.dtype == np.dtype(">f8")
+    assert out.dtype.byteorder == expected.dtype.byteorder
+
+
 @pytest.mark.parametrize("values, indices", [
     ((None, None, None), (None, None, None)),
     ((4.5, None, None), (slice(3, 5), None, None)),
@@ -116,6 +140,7 @@ def test_sp_slice_float32_returns_float64(hdf_version, tmp_path):
     assert out[0].dtype == np.float64
 
 
+@pytest.mark.skipif(not _HAS_SCIPY, reason="scipy is required for interpolation")
 def test_sp_slice_range_argument_still_works(cube):
     out = sp_interpolate_slice_from_hdf(cube, 4.3, (0.7, 2.2), None)
     assert out[0].ndim == 1
