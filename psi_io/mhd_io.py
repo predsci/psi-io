@@ -56,6 +56,7 @@ from __future__ import annotations
 
 __all__ = ['PsiData',]
 
+import numbers
 import re
 import warnings
 from abc import abstractmethod, ABC
@@ -174,7 +175,7 @@ _BASE_SLOTS = ('_ref', '_id', '_cache', '_name', '_desc', '_unit', '_scalar', '_
 _SCALE_SLOTS = _BASE_SLOTS
 """Slot names for :class:`_HdfScale` subclasses (identical to :data:`_BASE_SLOTS`)."""
 
-_DATA_SLOTS = _BASE_SLOTS + ('_filepath', '_sequence', '_model', '_scales', '_icache')
+_DATA_SLOTS = _BASE_SLOTS + ('_filepath', '_sequence', '_model', '_scales', '_icache', '_ikwargs')
 """Slot names for :class:`_HdfData` subclasses; extends :data:`_BASE_SLOTS` with data-reader fields."""
 
 
@@ -417,7 +418,8 @@ def _parse_islice_args(*args,
 
     Converts each element of *args* to a :class:`slice` and adjusts the stop
     index when the axis needs remeshing (to include the extra element required
-    for averaging).
+    for averaging).  A slice with a negative start or stop is resolved against
+    the remeshed axis length and returned with concrete bounds.
 
     Parameters
     ----------
@@ -443,10 +445,15 @@ def _parse_islice_args(*args,
     --------
     >>> list(_parse_islice_args(None, 1, shape=(10, 5), remesh=(False, False)))
     [slice(None, None, None), slice(1, 2, None)]
+    >>> list(_parse_islice_args(slice(0, -1), shape=(10,), remesh=(True,)))
+    [slice(0, 9, 1)]
     """
     for arg, size, rmesh in zip(args, shape, remesh):
         slice_ = _cast_to_slice(arg)
-        if rmesh and slice_.stop is not None:
+        if any(bound is not None and bound < 0 for bound in (slice_.start, slice_.stop)):
+            start, stop, step = slice_.indices(size - bool(rmesh))
+            slice_ = slice(start, stop + bool(rmesh), step)
+        elif rmesh and slice_.stop is not None:
             slice_ = slice(slice_.start, slice_.stop + 1, slice_.step)
         start, stop, step = slice_.indices(size - bool(rmesh))
         if stop <= start:
@@ -580,7 +587,9 @@ def _cast_to_slice(input: None | int | slice | Sequence) -> slice:
     ----------
     input : None, int, slice, list, or tuple
         - ``None`` → ``slice(None)`` (full axis).
-        - :class:`int` → ``slice(input, input + 1)`` (single element, axis retained).
+        - :class:`numbers.Integral` → ``slice(input, input + 1)`` (single element, axis
+          retained).  ``-1`` gives ``slice(-1, None)`` and other negative integers give
+          ``slice(input, input + 1)`` (counting from the end).
         - :class:`slice` → returned unchanged.
         - :class:`list` or :class:`tuple` → ``slice(*input)`` (unpacked as
           ``(start, stop)`` or ``(start, stop, step)``).
@@ -600,6 +609,10 @@ def _cast_to_slice(input: None | int | slice | Sequence) -> slice:
     slice(None, None, None)
     >>> _cast_to_slice(3)
     slice(3, 4, None)
+    >>> _cast_to_slice(-1)
+    slice(-1, None, None)
+    >>> _cast_to_slice(-2)
+    slice(-2, -1, None)
     >>> _cast_to_slice((2, 8))
     slice(2, 8, None)
     >>> _cast_to_slice(slice(1, 5, 2))
@@ -607,8 +620,9 @@ def _cast_to_slice(input: None | int | slice | Sequence) -> slice:
     """
     if input is None:
         return slice(None)
-    elif isinstance(input, int):
-        return slice(input, input + 1) if input >= 0 else slice(input - 1, input)
+    elif isinstance(input, numbers.Integral):
+        index = int(input)
+        return slice(index, None) if index == -1 else slice(index, index + 1)
     elif isinstance(input, slice):
         return input
     elif isinstance(input, Collection):
@@ -1212,7 +1226,7 @@ class _HdfScale(_HdfArray, ABC):
     def validate_metadata(self) -> None:
         """Validate scale-specific metadata, warning on dimensionality or name issues."""
         super().validate_metadata()
-        if 1 != self.ndim != len(self.mesh) != len(self.shape):
+        if self.ndim != 1:
             warnings.warn(f'Scale {self} has {self.ndim} dimensions; expected 1.', MetaDataWarning, stacklevel=3)
         if self.name not in _PSI_SCALE_PROPS_MAPPING:
                 warnings.warn(f"{self.__class__.__name__}({self}) has an unrecognized scale name {self.name!r}. "
@@ -1269,6 +1283,8 @@ class _HdfData(_HdfArray, ABC):
         Absolute path to the open HDF file.
     _icache : RegularGridInterpolator | None
         Cached scipy interpolator, or ``None`` if not yet built.
+    _ikwargs : dict
+        Keyword arguments used to build :attr:`_icache`.
 
     See Also
     --------
@@ -1316,6 +1332,7 @@ class _HdfData(_HdfArray, ABC):
         self._ref = self.read_file(ifile)
         self._id = dataset_id or PSI_DATA_ID[hdfv]
         self._icache = None
+        self._ikwargs = {}
         super().__init__(**kwargs)
 
     def __enter__(self):
@@ -1516,12 +1533,19 @@ class _HdfData(_HdfArray, ABC):
         *scales : Quantity
             Sliced scales (only returned when *scales* is ``True``).
 
+        Raises
+        ------
+        ValueError
+            If the file is closed, or if remeshing is requested and the mesh length
+            differs from :attr:`ndim`.
+
         Examples
         --------
         >>> data, r, t, p = reader.read()  # doctest: +SKIP
         >>> data_gauss = reader.read(scales=False, unit='Gauss')  # doctest: +SKIP
         """
         remesh = self.mesh >> mesh
+        self._check_remesh_ndim(remesh)
         args = _expand_args(*args, ndim=self.ndim)
         sargs = tuple(_parse_islice_args(*args, shape=self.shape, remesh=remesh))
         odata = _apply_units(self._read(*sargs, remesh=remesh), unit=unit)
@@ -1531,6 +1555,24 @@ class _HdfData(_HdfArray, ABC):
             return odata
         oscales = (scale._read(sarg, remesh=rmesh) for scale, sarg, rmesh in zip(self.scales, sargs, remesh))
         return odata, *oscales
+
+    def _check_remesh_ndim(self, remesh: tuple[bool, ...]) -> None:
+        """Raise if a remeshing read uses a mesh whose length differs from :attr:`ndim`.
+
+        Parameters
+        ----------
+        remesh : tuple[bool, ...]
+            Per-axis remesh flags from :meth:`Mesh.__rshift__`.
+
+        Raises
+        ------
+        ValueError
+            If any axis needs remeshing and ``len(remesh) != self.ndim``.
+        """
+        if any(remesh) and len(remesh) != self.ndim:
+            msg = (f"{self.__class__.__name__}({self}) has a mesh of length {len(remesh)} "
+                   f"but {self.ndim} dimensions; cannot remesh.")
+            raise ValueError(msg)
 
     def interp(self,
                data,
@@ -1543,7 +1585,8 @@ class _HdfData(_HdfArray, ABC):
         and evaluates it at the positions given by *data*.  When caching is
         disabled (``cache=None``), a minimal bounding-box slice is read on each
         call.  When caching is enabled, the interpolator is cached and reused for
-        subsequent calls that fall within the same grid extent.
+        subsequent calls that fall within the same grid extent and use the same
+        keyword arguments; a call with different *kwargs* rebuilds it.
 
         Parameters
         ----------
@@ -1593,11 +1636,13 @@ class _HdfData(_HdfArray, ABC):
 
         needs_build = (
             self._icache is None
+            or self._ikwargs != kwargs
             or any(lo < g[0] or hi > g[-1]
                    for g, (lo, hi) in zip(self._icache.grid, vslice_args))
         )
 
         if needs_build:
+            self._ikwargs = dict(kwargs)
             if self.data_cached:
                 arr = self._vcache[:].T if self._reverse else self._vcache[:]
                 self._icache = RegularGridInterpolator(
@@ -1668,6 +1713,7 @@ class _HdfData(_HdfArray, ABC):
         ValueError
             If *bounds_error* is ``True`` and a physical value falls outside the
             coordinate range.
+            If remeshing is requested and the mesh length differs from :attr:`ndim`.
 
         Examples
         --------
@@ -1675,6 +1721,7 @@ class _HdfData(_HdfArray, ABC):
         >>> data, r, t, p = reader.vslice(2.5 * u.R_sun)  # doctest: +SKIP
         """
         remesh = self.mesh >> mesh
+        self._check_remesh_ndim(remesh)
         args = _expand_args(*args, ndim=self.ndim)
         varg_pairs = _parse_vslice_args(*args, scales=self.scales, remesh=remesh)
         slice_values, slice_args = map(list, zip(*varg_pairs))
@@ -1750,6 +1797,7 @@ class _HdfData(_HdfArray, ABC):
             self._icache = RegularGridInterpolator(
                 [scale[:] for scale in self.scales], arr
             )
+            self._ikwargs = {}
 
     def clear(self, data: bool = True, interp: bool = True, recursive: bool = True):
         """Release cached data and/or the cached interpolator.
@@ -1779,6 +1827,7 @@ class _HdfData(_HdfArray, ABC):
                     scale.clear()
         if interp:
             self._icache = None
+            self._ikwargs = {}
 
 
 class _H5ArrayMixin:
@@ -1827,7 +1876,16 @@ class _H5ArrayMixin:
         return dict(self.dataset.attrs)
 
     def _dataset(self, id_: str):
-        """Return the h5py Dataset at key *id_* from the open file."""
+        """Return the h5py Dataset at key *id_* from the open file.
+
+        Raises
+        ------
+        ValueError
+            If the file has been closed; call ``open()`` to re-open it.
+        """
+        if self._ref is None:
+            msg = f"The HDF file for {self.__class__.__name__} is closed; call open() to re-open it."
+            raise ValueError(msg)
         return self._ref[id_]
 
 
@@ -1878,7 +1936,16 @@ class _H4ArrayMixin:
         return self.dataset.attributes()
 
     def _dataset(self, id_: str):
-        """Return the pyhdf SDS object at key *id_* from the open SD file."""
+        """Return the pyhdf SDS object at key *id_* from the open SD file.
+
+        Raises
+        ------
+        ValueError
+            If the file has been closed; call ``open()`` to re-open it.
+        """
+        if self._ref is None:
+            msg = f"The HDF file for {self.__class__.__name__} is closed; call open() to re-open it."
+            raise ValueError(msg)
         return self._ref.select(id_)
 
 

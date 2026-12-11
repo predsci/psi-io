@@ -8,6 +8,7 @@ import pytest
 import astropy.units as u
 import h5py
 
+from psi_io import write_hdf_data
 from psi_io.mesh import Mesh
 from psi_io.units import MAS_b, PSI_rsun, PSI_angle
 from psi_io.mhd_io import (
@@ -27,6 +28,7 @@ from psi_io.mhd_io import (
     H5Data,
     PsiData,
 )
+from tests.conftest import requires_pyhdf
 
 try:
     import scipy  # noqa: F401
@@ -1013,3 +1015,184 @@ class TestCoordinateScaleReaders:
     def test_scale_values_monotonically_increasing(self, mas_reader):
         r = mas_reader.scales.r.read()
         assert np.all(np.diff(r.value) > 0)
+
+
+# ===========================================================================
+# Distinct-value fixtures (detect wrong planes and axes)
+# ===========================================================================
+
+_NR, _NT, _NP = 6, 5, 4
+_R = np.array([1.0, 1.2, 1.5, 2.0, 2.7, 3.5])
+_T = np.array([0.0, 0.3, 0.7, 1.2, 1.5])
+_P = np.array([0.0, 1.0, 2.5, 4.0])
+_DATA = np.arange(_NP * _NT * _NR, dtype=np.float32).reshape(_NP, _NT, _NR)
+
+_BACKENDS = [
+    pytest.param('h5', id='h5'),
+    pytest.param('h4', id='h4', marks=requires_pyhdf),
+]
+
+
+@pytest.fixture(params=_BACKENDS)
+def distinct_path(request, tmp_path):
+    """Distinct-valued MAS ``br001001`` file in the parametrized backend."""
+    path = tmp_path / f"br001001.{request.param}"
+    path = path.with_suffix('.hdf' if request.param == 'h4' else '.h5')
+    write_hdf_data(path, _DATA, _R, _T, _P)
+    return path
+
+
+@pytest.fixture
+def distinct_h5_path(tmp_path):
+    """Distinct-valued MAS ``br001001.h5`` file."""
+    path = tmp_path / "br001001.h5"
+    write_hdf_data(path, _DATA, _R, _T, _P)
+    return path
+
+
+# ===========================================================================
+# Negative indices
+# ===========================================================================
+
+class TestNegativeIndex:
+    def test_cast_negative_integers(self):
+        assert _cast_to_slice(-1) == slice(-1, None)
+        assert _cast_to_slice(-2) == slice(-2, -1)
+
+    def test_cast_numpy_integer(self):
+        assert _cast_to_slice(np.int64(3)) == slice(3, 4)
+
+    def test_read_minus_one_is_last_plane(self, distinct_path):
+        with PsiData(distinct_path, model='mas') as reader:
+            data, r, _, _ = reader.read(-1)
+        assert data.shape == (_NP, _NT, 1)
+        np.testing.assert_array_equal(data.value, _DATA[:, :, -1:])
+        np.testing.assert_allclose(r.value, _R[-1:])
+
+    def test_read_minus_two_is_second_to_last_plane(self, distinct_path):
+        with PsiData(distinct_path, model='mas') as reader:
+            data, r, _, _ = reader.read(-2)
+        np.testing.assert_array_equal(data.value, _DATA[:, :, -2:-1])
+        np.testing.assert_allclose(r.value, _R[-2:-1])
+
+    def test_numpy_integer_matches_python_integer(self, distinct_path):
+        with PsiData(distinct_path, model='mas') as reader:
+            a = reader.read(np.int64(3))
+            b = reader.read(3)
+        for x, y in zip(a, b):
+            np.testing.assert_array_equal(x.value, y.value)
+
+    def test_negative_stop_slice_matches_positive(self, distinct_path):
+        with PsiData(distinct_path, model='mas') as reader:
+            a = reader.read(slice(0, -1))
+            b = reader.read(slice(0, _NR - 1))
+        assert a[0].shape == (_NP, _NT, _NR - 1)
+        for x, y in zip(a, b):
+            np.testing.assert_array_equal(x.value, y.value)
+
+    def test_negative_stop_slice_with_remesh(self, distinct_path):
+        with PsiData(distinct_path, model='mas') as reader:
+            a = reader.read(slice(0, -1), mesh='main')
+            b = reader.read(slice(0, _NR - 2), mesh='main')
+        assert a[0].shape == b[0].shape
+        for x, y in zip(a, b):
+            np.testing.assert_array_equal(x.value, y.value)
+
+    def test_parse_negative_stop_is_concrete(self):
+        out = list(_parse_islice_args(slice(0, -1), shape=(10,), remesh=(True,)))
+        assert out == [slice(0, 9, 1)]
+
+
+# ===========================================================================
+# interp keyword arguments
+# ===========================================================================
+
+@pytest.mark.skipif(not _HAS_SCIPY, reason="scipy is required for interpolation")
+class TestInterpKwargs:
+    @staticmethod
+    def _points():
+        return np.array([[1.35, 0.5, 1.7], [2.3, 1.0, 3.1]])
+
+    def test_changed_kwargs_rebuild_cached_interpolator(self, distinct_h5_path):
+        pts = self._points()
+        with PsiData(distinct_h5_path, model='mas') as reader:
+            linear = reader.interp(pts)
+            nearest = reader.interp(pts, method='nearest')
+        with PsiData(distinct_h5_path, model='mas') as fresh:
+            expected = fresh.interp(pts, method='nearest')
+        assert not np.allclose(linear.value, nearest.value)
+        np.testing.assert_array_equal(nearest.value, expected.value)
+
+    def test_same_kwargs_reuse_cached_interpolator(self, distinct_h5_path):
+        pts = self._points()
+        with PsiData(distinct_h5_path, model='mas') as reader:
+            reader.interp(pts, method='nearest')
+            cached = reader._icache
+            reader.interp(pts, method='nearest')
+            assert reader._icache is cached
+
+    def test_clear_resets_kwargs(self, distinct_h5_path):
+        with PsiData(distinct_h5_path, model='mas') as reader:
+            reader.interp(self._points(), method='nearest')
+            reader.clear(interp=True)
+            assert reader._ikwargs == {}
+            assert not reader.interp_cached
+
+    def test_load_interp_stores_empty_kwargs(self, distinct_h5_path):
+        with PsiData(distinct_h5_path, model='mas') as reader:
+            reader.load(interp=True)
+            assert reader._ikwargs == {}
+
+
+# ===========================================================================
+# Access after close()
+# ===========================================================================
+
+class TestClosedAccess:
+    def test_read_after_close_raises_then_open_restores(self, distinct_path):
+        reader = PsiData(distinct_path, model='mas', cache=None)
+        reader.close()
+        with pytest.raises(ValueError, match=r"open\(\)"):
+            reader.read()
+        reader.open()
+        data, *_ = reader.read()
+        np.testing.assert_array_equal(data.value, _DATA)
+        reader.close()
+
+    def test_scale_read_after_close_raises(self, distinct_h5_path):
+        reader = PsiData(distinct_h5_path, model='mas', cache=None)
+        reader.close()
+        with pytest.raises(ValueError, match=r"open\(\)"):
+            reader.scales.r.read()
+
+
+# ===========================================================================
+# Remesh dimensionality
+# ===========================================================================
+
+class TestRemeshDimensionality:
+    def test_mismatched_mesh_length_raises_on_remesh(self, distinct_h5_path):
+        with PsiData(distinct_h5_path, model='mas') as reader:
+            reader._mesh = Mesh.parse(0b11, 2)
+            with pytest.raises(ValueError, match="mesh"):
+                reader.read(mesh='main')
+
+    def test_mismatched_mesh_length_raises_on_vslice(self, distinct_h5_path):
+        with PsiData(distinct_h5_path, model='mas') as reader:
+            reader._mesh = Mesh.parse(0b11, 2)
+            with pytest.raises(ValueError, match="mesh"):
+                reader.vslice(mesh='main')
+
+    def test_mismatched_mesh_length_reads_without_remesh(self, distinct_h5_path):
+        with PsiData(distinct_h5_path, model='mas') as reader:
+            reader._mesh = Mesh.parse(0b11, 2)
+            data, *_ = reader.read()
+        np.testing.assert_array_equal(data.value, _DATA)
+
+    def test_multidimensional_scale_warns(self, distinct_h5_path):
+        with PsiData(distinct_h5_path, model='mas') as reader:
+            scale = reader.scales.r
+            scale._id = 'Data'
+            scale._mesh = Mesh.parse(0b111, 3)
+            with pytest.warns(MetaDataWarning, match="expected 1"):
+                scale.validate_metadata()
