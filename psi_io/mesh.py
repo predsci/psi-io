@@ -113,6 +113,7 @@ __all__ = [
 ]
 
 import functools
+import numbers
 from collections.abc import Sequence as ABCSequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -720,11 +721,12 @@ class Mesh:
         raise TypeError(f"Cannot convert {type(mesh_code).__name__!r} to Mesh.")
 
     @parse.register(bool)
+    @parse.register(np.bool_)
     @classmethod
     def _(cls, mesh_code, ndim: int):
         return cls(0 if not mesh_code else (1 << ndim) - 1, ndim)
 
-    @parse.register(int)
+    @parse.register(numbers.Integral)
     @classmethod
     def _(cls, mesh_code, ndim: int):
         return cls(mesh_code, ndim)
@@ -732,10 +734,11 @@ class Mesh:
     @parse.register(str)
     @classmethod
     def _(cls, mesh_code, ndim: Optional[int] = None):
-        if mesh_code.lower() in ('main', 'half'):
+        token = mesh_code.lower()
+        if token in ('main', 'half'):
             if ndim is None:
                 raise ValueError("ndim is required for 'main'/'half' shorthands.")
-            return cls(0 if mesh_code == 'main' else (1 << ndim) - 1, ndim)
+            return cls(0 if token == 'main' else (1 << ndim) - 1, ndim)
         seq = list(mesh_code)
         return cls.parse(seq, ndim)
 
@@ -949,7 +952,8 @@ def remesh_array(data: np.ndarray,
     ------
     ValueError
         If any axis in *omesh* requests half mesh where *imesh* is already main
-        (upsampling is not supported).
+        (upsampling is not supported), or if *imesh* is a :class:`Mesh` whose
+        ``ndim`` differs from ``data.ndim``.
 
     See Also
     --------
@@ -987,5 +991,10 @@ def remesh_array(data: np.ndarray,
     """
     if omesh is None:
         return data
-    remesh = Mesh.parse(imesh, data.ndim).remesh(omesh)
+    data = np.asarray(data)
+    source = Mesh.parse(imesh, data.ndim)
+    if source.ndim != data.ndim:
+        message = f"imesh has ndim={source.ndim} but data has ndim={data.ndim}."
+        raise ValueError(message)
+    remesh = source.remesh(omesh)
     return _remesh_array(data, remesh, order=order)

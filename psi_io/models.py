@@ -1035,12 +1035,17 @@ True
 False
 """
 
+_SUFFIX_PATTERN = re.compile(rf'(?<![a-zA-Z])({MATCH_QUANTITIES})(\d{{3}}(?:\d{{3}})?)$', re.IGNORECASE)
+
 
 def extract_quantity_from_filepath(ifile: Path, default: Optional[str] = None) -> str | None:
     """Extract the MAS/POT3D quantity name from a filename stem.
 
-    Searches for the first recognized quantity token anywhere in the stem.  A
-    match is accepted only when the token is not immediately preceded or followed
+    First looks for a recognized quantity token immediately followed by a 3- or
+    6-digit sequence at the end of the stem (``<quantity><sequence>``), so
+    ``'slice_p_br001'`` yields ``'br'``.  If there is no such suffix, searches
+    for the first recognized quantity token anywhere in the stem.  A
+    fallback match is accepted only when the token is not immediately preceded or followed
     by another ASCII letter, so partial matches inside longer words are rejected.
     The match is case-insensitive.
 
@@ -1073,16 +1078,20 @@ def extract_quantity_from_filepath(ifile: Path, default: Optional[str] = None) -
     >>> extract_quantity_from_filepath(Path('unknown.h5'), default='br')
     'br'
     """
-    match = re.search(rf'(?<![a-zA-Z])({MATCH_QUANTITIES})(?![a-zA-Z])', ifile.stem, re.IGNORECASE)
+    match = (_SUFFIX_PATTERN.search(ifile.stem)
+             or re.search(rf'(?<![a-zA-Z])({MATCH_QUANTITIES})(?![a-zA-Z])', ifile.stem, re.IGNORECASE))
     return match.group(1).lower() if match else default
 
 
 def extract_sequence_from_filepath(ifile: Path, default: Optional[int] = None) -> int | None:
     """Extract the sequence number from a filename stem.
 
-    Searches for the first 3- or 6-digit decimal token in the stem that is not
-    immediately preceded or followed by another digit.  A 6-digit run is always
-    preferred over a 3-digit run at the same position.
+    First looks for a trailing ``<quantity><sequence>`` suffix (a recognized
+    quantity token followed by a 3- or 6-digit sequence at the end of the stem)
+    and returns its sequence, so ``'mas_101_br002'`` yields ``2``.  If there is
+    no such suffix, searches for the first 3- or 6-digit decimal token in the
+    stem that is not immediately preceded or followed by another digit.  A
+    6-digit run is always preferred over a 3-digit run at the same position.
 
     Parameters
     ----------
@@ -1112,6 +1121,9 @@ def extract_sequence_from_filepath(ifile: Path, default: Optional[int] = None) -
     >>> extract_sequence_from_filepath(Path('nosequence.h5')) is None
     True
     """
+    suffix = _SUFFIX_PATTERN.search(ifile.stem)
+    if suffix:
+        return int(suffix.group(2))
     match = re.search(r'(?<!\d)\d{3}(?:\d{3})?(?!\d)', ifile.stem)
     return int(match.group()) if match else default
 
@@ -1165,4 +1177,4 @@ def parse_psi_filename_schema(ifile: Path):
                          f"'<quantity><sequence>'. Valid quantities are: {', '.join(_MAS_QUANTITY_PROPS_MAPPING.keys())}. "
                          f"Sequence should be a 3 or 6 digit number.")
     quantity, sequence = matches.groups()
-    return quantity, int(sequence)
+    return quantity.lower(), int(sequence)

@@ -388,3 +388,27 @@ class TestRemeshArray:
     def test_main_to_half_raises(self):
         with pytest.raises(ValueError, match="HALF"):
             remesh_array(np.ones((4, 5, 6)), imesh=0b000, omesh=0b100)
+
+
+class TestParseCaseAndNumpy:
+    """Mesh.parse accepts mixed-case shorthands and NumPy scalars."""
+
+    @pytest.mark.parametrize('token', ['main', 'half'])
+    def test_shorthand_case_insensitive(self, token):
+        assert Mesh.parse(token.upper(), 3) == Mesh.parse(token, 3)
+        assert Mesh.parse(token.capitalize(), 3) == Mesh.parse(token, 3)
+
+    def test_numpy_integer_equals_int(self):
+        assert Mesh.parse(np.int64(4), 3) == Mesh.parse(4, 3)
+
+    @pytest.mark.parametrize('value', [True, False])
+    def test_numpy_bool_equals_bool(self, value):
+        assert Mesh.parse(np.bool_(value), 3) == Mesh.parse(value, 3)
+
+
+class TestRemeshDimensionality:
+    """remesh_array rejects a mesh whose ndim differs from the data."""
+
+    def test_three_axis_mesh_on_2d_data_raises(self):
+        with pytest.raises(ValueError, match="ndim"):
+            remesh_array(np.ones((4, 5)), imesh=Mesh.parse(0b100, 3), omesh='main')

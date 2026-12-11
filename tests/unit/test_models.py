@@ -370,9 +370,9 @@ class TestParsePsiFilenameSchema:
         assert sequence == seq
         assert isinstance(sequence, int)
 
-    def test_case_insensitive_preserves_raw_match(self):
+    def test_case_insensitive_returns_lowercase_quantity(self):
         quantity, sequence = parse_psi_filename_schema(Path('BR001001.h5'))
-        assert quantity == 'BR'   # raw match group, not lowercased
+        assert quantity == 'br'
         assert sequence == 1001
 
     def test_invalid_name_raises_value_error(self):
@@ -440,3 +440,23 @@ class TestAsdict:
         d = get_mas_quantity_properties('vr')._asdict()
         assert d['name'] == 'vr'
         assert d['scalar'] is False
+
+
+class TestSuffixPreference:
+    """Quantity and sequence extraction prefer the trailing <quantity><sequence>."""
+
+    @pytest.mark.parametrize('stem, qty, seq', [
+        ('slice_p_br001.h5', 'br', 1),
+        ('mas_101_br002.h5', 'br', 2),
+        ('t300_br002.h5', 'br', 2),
+        ('br001001.h5', 'br', 1001),
+    ])
+    def test_suffix_match_preferred(self, stem, qty, seq):
+        assert extract_quantity_from_filepath(Path(stem)) == qty
+        assert extract_sequence_from_filepath(Path(stem)) == seq
+
+    def test_no_suffix_match_uses_fallback(self):
+        assert extract_quantity_from_filepath(Path('run_br_001.h5')) == 'br'
+        assert extract_sequence_from_filepath(Path('run_br_001.h5')) == 1
+        assert extract_quantity_from_filepath(Path('unknown.h5')) is None
+        assert extract_sequence_from_filepath(Path('nosequence.h5')) is None
