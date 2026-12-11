@@ -85,6 +85,7 @@ __all__ = [
 ]
 
 import math
+import numbers
 from collections import namedtuple
 from pathlib import Path
 from types import MappingProxyType
@@ -1023,7 +1024,9 @@ def read_hdf_by_index(ifile: PathLike, /,
        The path to the HDF file to read.
     *xi : int | tuple[int | None, int | None] | None
        Indices or ranges for each dimension of the `n`-dimensional dataset.
-       Use None for a dimension to select all indices. If no arguments are passed,
+       Use None for a dimension to select all indices. Negative integers and
+       negative range bounds count from the end, as in Python (``-1`` is the
+       last element).  If no arguments are passed,
        the entire dataset (and its scales) will be returned – see
        :func:`~psi_io.psi_io.read_hdf_data`.
     dataset_id : str | None, optional
@@ -1044,6 +1047,8 @@ def read_hdf_by_index(ifile: PathLike, /,
     ------
     ValueError
        If the file does not have a ``.hdf`` or ``.h5`` extension.
+    IndexError
+       If an integer index lies outside ``[-n, n)`` for a dimension of size ``n``.
 
     See Also
     --------
@@ -1272,8 +1277,13 @@ def read_hdf_by_ivalue(ifile: PathLike, /,
     - *single float* :math:`a` → returns
       :math:`x_j[\lfloor a \rfloor], x_j[\lceil a \rceil]`.
     - *(float, float)* :math:`(a_0, a_1)` → returns
-      :math:`x_j[\lfloor a_0 \rfloor], \ldots, x_j[\lceil a_1 \rceil]`.
+      :math:`x_j[\lfloor a_0 \rfloor], \ldots, x_j[\lceil a_1 \rceil]`
+      (inclusive of both ends).
     - ``None`` → returns the entire scale :math:`x_j`.
+
+    Values are clamped to the valid index range, and a bracket that would pass
+    the last index shifts left (index ``9`` of a dimension of size 10 returns
+    indices ``[8, 9]``).
 
     Examples
     --------
@@ -1773,6 +1783,7 @@ def np_interpolate_slice_from_hdf(ifile: PathLike, /,
                        *xi: Union[float, Tuple[float, float], None],
                        dataset_id: Optional[str] = None,
                        by_index: bool = False,
+                       bounds_error: bool = True,
                        ):
     """
     Interpolate a slice from HDF data using linear interpolation.
@@ -1797,6 +1808,11 @@ def np_interpolate_slice_from_hdf(ifile: PathLike, /,
         If ``True``, use :func:`read_hdf_by_ivalue` to read data by fractional
         index values.  If ``False``, use :func:`read_hdf_by_value` to read by
         physical coordinate values.  Default is ``False``.
+    bounds_error : bool, optional
+        If ``True``, a fixed value outside the range of its dimension's scale
+        (index range if ``by_index`` is ``True``) raises :exc:`ValueError`.
+        If ``False``, the value is linearly extrapolated from the two nearest
+        points.  Default is ``True``.
 
     Returns
     -------
@@ -1808,7 +1824,9 @@ def np_interpolate_slice_from_hdf(ifile: PathLike, /,
     Raises
     ------
     ValueError
-        If the number of dimensions to interpolate over is not supported.
+        If the number of dimensions to interpolate over is not supported, or
+        if ``bounds_error`` is ``True`` and a fixed value lies outside the
+        range of its dimension's scale.
 
     Notes
     -----
@@ -1837,6 +1855,14 @@ def np_interpolate_slice_from_hdf(ifile: PathLike, /,
     """
     reader = read_hdf_by_value if not by_index else read_hdf_by_ivalue
     data, *scales = reader(ifile, *xi, dataset_id=dataset_id, return_scales=True)
+    if bounds_error:
+        for axis, (value, scale) in enumerate(zip(xi, scales)):
+            if value is None:
+                continue
+            lo, hi = min(scale[0], scale[-1]), max(scale[0], scale[-1])
+            if not lo <= value <= hi:
+                msg = f"value {value} for axis {axis} is outside the scale range [{lo}, {hi}]"
+                raise ValueError(msg)
     f_ = np.transpose(data)
     slice_type = sum([yi is not None for yi in xi])
     if slice_type == 1:
@@ -2360,7 +2386,8 @@ def _read_h5_by_index(ifile: PathLike, /,
         data = hdf[dataset_id or PSI_DATA_ID['h5']]
         if len(xi) != data.ndim:
             raise ValueError(f"len(xi) must equal the number of scales for {dataset_id}")
-        slices = [_parse_index_inputs(slice_input) for slice_input in xi]
+        slices = [_parse_index_inputs(slice_input, size)
+                  for slice_input, size in zip(xi, reversed(data.shape))]
         dataset = data[tuple(reversed(slices))]
         if return_scales:
             scales = [dim[0][si] for si, dim in zip(slices, data.dims) if dim]
@@ -2385,10 +2412,11 @@ def _read_h4_by_index(ifile: PathLike, /,
     """
     hdf = h4.SD(str(ifile))
     data = hdf.select(dataset_id or PSI_DATA_ID['h4'])
-    ndim = data.info()[1]
+    ndim, shape = data.info()[1], _cast_shape_tuple(data.info()[2])
     if len(xi) != ndim:
         raise ValueError(f"len(xi) must equal the number of scales for {dataset_id}")
-    slices = [_parse_index_inputs(slice_input) for slice_input in xi]
+    slices = [_parse_index_inputs(slice_input, size)
+              for slice_input, size in zip(xi, reversed(shape))]
     dataset = data[tuple(reversed(slices))]
     if return_scales:
         scales = [hdf.select(k_)[si] for si, (k_, v_) in zip(slices, reversed(data.dimensions(full=1).items())) if v_[3]]
@@ -2899,7 +2927,8 @@ def _cast_shape_tuple(input: Union[int, Sequence[int]]
         raise TypeError("Input must be an integer or an iterable of integers.")
 
 
-def _parse_index_inputs(input: Union[int, slice, Sequence[Union[int, None]], None]
+def _parse_index_inputs(input: Union[int, slice, Sequence[Union[int, None]], None],
+                        dimsize: int
                         ) -> slice:
     """
     Parse various slice input formats into a standard slice object.
@@ -2909,9 +2938,13 @@ def _parse_index_inputs(input: Union[int, slice, Sequence[Union[int, None]], Non
     input : int | slice | Sequence[int | None] | None
         The index specification to parse:
 
-        - *int* — selects a single-element slice ``[n, n+1)``.
-        - *Sequence[int | None]* — unpacked directly into :class:`slice`.
+        - *int* (any :class:`numbers.Integral`) — selects a single-element slice
+          ``[n, n+1)``; a negative ``n`` counts from the end (``n + dimsize``).
+        - *slice* or *Sequence[int | None]* — normalized with
+          :meth:`slice.indices`, so negative bounds count from the end.
         - ``None`` — selects the entire dimension.
+    dimsize : int
+        The size of the array along the dimension.
 
     Returns
     -------
@@ -2920,25 +2953,39 @@ def _parse_index_inputs(input: Union[int, slice, Sequence[Union[int, None]], Non
 
     Raises
     ------
+    IndexError
+        If an integer index lies outside ``[-dimsize, dimsize)``.
     TypeError
         If the input type is unsupported.
 
     Examples
     --------
     >>> from psi_io.psi_io import _parse_index_inputs
-    >>> _parse_index_inputs(3)
+    >>> _parse_index_inputs(3, 10)
     slice(3, 4, None)
-    >>> _parse_index_inputs((2, 7))
-    slice(2, 7, None)
-    >>> _parse_index_inputs(None)
+    >>> _parse_index_inputs(-1, 10)
+    slice(9, 10, None)
+    >>> _parse_index_inputs((2, 7), 10)
+    slice(2, 7, 1)
+    >>> _parse_index_inputs((None, -2), 10)
+    slice(0, 8, 1)
+    >>> _parse_index_inputs(None, 10)
     slice(None, None, None)
     """
-    if isinstance(input, int):
-        return slice(input, input + 1)
-    elif isinstance(input, Sequence):
-        return slice(*input)
-    elif input is None:
+    if input is None:
         return slice(None)
+    elif isinstance(input, numbers.Integral):
+        index = int(input)
+        if index < 0:
+            index += dimsize
+        if not 0 <= index < dimsize:
+            msg = f"index {int(input)} is out of range for a dimension of size {dimsize}"
+            raise IndexError(msg)
+        return slice(index, index + 1)
+    elif isinstance(input, slice):
+        return slice(*input.indices(dimsize))
+    elif isinstance(input, Sequence):
+        return slice(*slice(*input).indices(dimsize))
     else:
         raise TypeError("Unsupported input type for slicing.")
 
@@ -2958,7 +3005,9 @@ def _parse_value_inputs(dimproxy,
 
         - ``None`` — select the entire dimension.
         - *float* — find the 2-element bracket ``[a, b]`` such that ``a <= value < b``.
-        - *(float, float)* — find the bracket spanning the given range.
+        - *(float, float)* — find the bracket spanning the given range; any
+          value with ``np.ndim(value) > 0`` (including a 2-element
+          :class:`numpy.ndarray`) is treated as a range.
     scale_exists : bool
         Guard flag; raises :exc:`ValueError` if ``False`` and ``value`` is not ``None``.
 
@@ -2989,7 +3038,7 @@ def _parse_value_inputs(dimproxy,
     if not scale_exists:
         raise ValueError("Cannot parse value inputs when scale does not exist.")
     dim = dimproxy[:]
-    if not isinstance(value, Sequence):
+    if np.ndim(value) == 0:
         insert_index = np.searchsorted(dim, value)
         return slice(*_check_index_ranges(dim.size, insert_index, insert_index))
     else:
@@ -3002,8 +3051,8 @@ def _parse_value_inputs(dimproxy,
         return slice(*_check_index_ranges(dim.size, *insert_indices))
 
 
-def _parse_ivalue_inputs(dimsize,
-                         input: Union[Union[int, float], slice, Sequence[Union[Union[int, float], None]], None]
+def _parse_ivalue_inputs(dimsize: int,
+                         input: Union[numbers.Real, Sequence[Union[numbers.Real, None]], None]
                          ) -> slice:
     """
     Parse a sub-index value or range into a slice over a dimension of a given size.
@@ -3012,19 +3061,23 @@ def _parse_ivalue_inputs(dimsize,
     ----------
     dimsize : int
         The size of the array along the dimension; used to clamp the resulting slice.
-    input : int | float | Sequence[int | float | None] | None
+    input : numbers.Real | Sequence[numbers.Real] | None
         The sub-index specification to parse:
 
         - ``None`` — select the entire dimension.
-        - *int* or *float* (:math:`a`) — returns ``slice(floor(a), ceil(a))``
-          (clamped to ``[0, dimsize - 1]``).
-        - *Sequence* ``(a, b)`` — returns ``slice(floor(a), ceil(b))``
-          (clamped to ``[0, dimsize - 1]``).
+        - *number* (:math:`a`) — selects indices ``floor(a)`` through ``ceil(a)``.
+        - *Sequence* ``(a, b)`` — selects indices ``floor(min(a, b))`` through
+          ``ceil(max(a, b))``.
+
+        Both ends are clamped to ``[0, dimsize - 1]`` and the end index is
+        inclusive.
 
     Returns
     -------
     slice
-        The parsed slice object, guaranteed to span at least 2 elements.
+        The parsed slice object, guaranteed to span at least 2 elements and to
+        stay within ``[0, dimsize]``.  If a single bracket does not fit at the
+        upper end, it shifts left (``dimsize - 2`` to ``dimsize``).  A size-1 dimension returns ``slice(0, 1)``.
 
     Raises
     ------
@@ -3038,25 +3091,24 @@ def _parse_ivalue_inputs(dimsize,
     slice(None, None, None)
     >>> _parse_ivalue_inputs(10, 2.7)
     slice(2, 4, None)
+    >>> _parse_ivalue_inputs(10, 9)
+    slice(8, 10, None)
     >>> _parse_ivalue_inputs(10, (1.3, 4.8))
-    slice(1, 5, None)
+    slice(1, 6, None)
     """
     if input is None:
         return slice(None)
-    elif isinstance(input, (int, float)):
-        i0, i1 = math.floor(input), math.ceil(input)
+    elif isinstance(input, numbers.Real):
+        lo, hi = math.floor(input), math.ceil(input)
     elif isinstance(input, Sequence):
-        i0, i1 = math.floor(input[0]), math.ceil(input[1])
+        lo, hi = math.floor(min(input)), math.ceil(max(input))
     else:
         raise TypeError("Unsupported input type for slicing.")
 
-    if i0 > i1:
-        i0, i1 = i1, i0
-    i0, i1 = max(0, i0), min(dimsize - 1, i1)
-    if i0 > i1:
-        i0, i1 = i1, i0
-    i0, i1 = max(0, i0), min(dimsize - 1, i1)
-    if (i1 - i0) < 2:
-        return slice(i0, i1 + 2 - (i1-i0))
-    else:
-        return slice(i0, i1)
+    last = dimsize - 1
+    lo, hi = min(max(lo, 0), last), min(max(hi, 0), last)
+    if hi - lo < 1:
+        if lo + 2 <= dimsize:
+            return slice(lo, lo + 2)
+        return slice(max(0, dimsize - 2), dimsize)
+    return slice(lo, hi + 1)
