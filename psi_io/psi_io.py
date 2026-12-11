@@ -86,6 +86,7 @@ __all__ = [
 
 import math
 import numbers
+import warnings
 from collections import namedtuple
 from pathlib import Path
 from types import MappingProxyType
@@ -881,6 +882,9 @@ def read_hdf_meta(ifile: PathLike, /,
     This function delegates to :func:`_read_h5_meta` for HDF5 files and
     :func:`_read_h4_meta` for HDF4 files based on the file extension.
 
+    Scales are listed in the order the backend stores them: HDF5 files list them
+    as (r, t, p) and HDF4 files as (p, t, r).  This difference is not normalized.
+
     Although this function is designed to read metadata for dataset objects, it is possible
     to read metadata for coordinate variables (scales) by passing their names to
     ``dataset_id``, *e.g.* ``'dim1'``, ``'dim2'``, etc.  However, this is not the
@@ -1338,8 +1342,8 @@ def write_hdf_data(ifile: PathLike, /,
         datasets and their scales.  Default is ``False``.
     strict : bool, optional
         If ``True``, raise an error if any dataset attribute cannot be written to
-        the target format.  If ``False``, a warning is printed and the attribute
-        is skipped.  Default is ``True``.
+        the target format.  If ``False``, a :class:`UserWarning` is issued and the
+        attribute is skipped.  Default is ``True``.
     **kwargs
         Key-value pairs of dataset attributes to attach to the dataset.
 
@@ -1351,19 +1355,30 @@ def write_hdf_data(ifile: PathLike, /,
     Raises
     ------
     ValueError
-        If the file does not have a ``.hdf`` or ``.h5`` extension.
+        If the file does not have a ``.hdf`` or ``.h5`` extension, if more scales
+        than data dimensions are given, if a scale is not 1D, or if a scale's
+        length does not match the corresponding data dimension.
     KeyError
         If, for HDF4 files, the data or scale dtype is not supported by
         :py:mod:`pyhdf`.  See the dtype support table in the Notes section.
+        Also raised for an unsupported attribute value (see Notes) unless
+        ``strict`` is ``False``.
 
     Notes
     -----
     This function delegates to :func:`_write_h5_data` for HDF5 files and
     :func:`_write_h4_data` for HDF4 files based on the file extension.
 
+    ``data`` and the scales are converted with :func:`numpy.asarray`, so nested
+    sequences are accepted.  Validation happens before any file is opened.
+
     If no scales are provided the dataset is written without coordinate variables.
     The number of scales may be less than or equal to the number of dimensions;
     pass ``None`` for dimensions that should not have an attached scale.
+
+    HDF4 has no 64-bit integer attribute type: an ``int64`` attribute value
+    raises :class:`KeyError` unless ``strict`` is ``False``, in which case it is
+    skipped with a warning.
 
     The table below summarizes dtype support across formats.  HDF4 support is
     determined by the :data:`DTYPE_TO_SDC` mapping; HDF5 support is provided
@@ -1440,8 +1455,24 @@ def write_hdf_data(ifile: PathLike, /,
     ...     data.shape
     (30, 20, 10)
     """
-    return _dispatch_by_ext(ifile, _write_h4_data, _write_h5_data, data,
-                            *scales, dataset_id=dataset_id, sync_dtype=sync_dtype, strict=strict, **kwargs)
+    data = np.asarray(data)
+    scales = tuple(None if scale is None else np.asarray(scale) for scale in scales)
+    if len(scales) > data.ndim:
+        msg = f"Got {len(scales)} scales for {data.ndim}D data; at most {data.ndim} are allowed."
+        raise ValueError(msg)
+    for i, scale in enumerate(scales):
+        if scale is None:
+            continue
+        expected = data.shape[::-1][i]
+        if scale.ndim != 1:
+            msg = f"Scale {i} must be 1D; got {scale.ndim}D."
+            raise ValueError(msg)
+        if scale.size != expected:
+            msg = f"Scale {i} has length {scale.size}, but data dimension {i} has length {expected}."
+            raise ValueError(msg)
+    _dispatch_by_ext(ifile, _write_h4_data, _write_h5_data, data,
+                     *scales, dataset_id=dataset_id, sync_dtype=sync_dtype, strict=strict, **kwargs)
+    return Path(ifile)
 
 
 def write_hdf_meta(ifile: PathLike, /,
@@ -1516,7 +1547,9 @@ def convert(ifile: PathLike,
     """
     Convert an HDF file between HDF4 (.hdf) and HDF5 (.h5) formats.
 
-    All datasets and their attributes are preserved in the output file.
+    All datasets (each with its scales and attributes) are preserved in the output
+    file, which is created fresh: the first dataset is written with truncation and
+    the remaining datasets are appended.
     The output format is inferred from the input: `.hdf` → `.h5` and vice versa,
     unless an explicit output path is provided.
 
@@ -1530,8 +1563,8 @@ def convert(ifile: PathLike,
         with its extension swapped (*e.g.* ``foo.hdf`` → ``foo.h5``).
     strict : bool, optional
         If ``True``, raise an error if any dataset attribute cannot be written
-        to the output format.  If ``False``, a warning is printed and the
-        attribute is skipped.  Default is ``True``.
+        to the output format.  If ``False``, a :class:`UserWarning` is issued and
+        the attribute is skipped.  Default is ``True``.
 
     Returns
     -------
@@ -1577,9 +1610,11 @@ def convert(ifile: PathLike,
     ofile.parent.mkdir(parents=True, exist_ok=True)
 
     meta_data = read_hdf_meta(ifile)
-    for dataset in meta_data:
+    for i, dataset in enumerate(meta_data):
         data, *scales = read_hdf_data(ifile, dataset_id=dataset.name, return_scales=True)
-        write_hdf_data(ofile, data, *scales, dataset_id=dataset.name, strict=strict, **dataset.attr)
+        _dispatch_by_ext(ofile, _write_h4_data, _write_h5_data, data, *scales,
+                         dataset_id=dataset.name, strict=strict,
+                         mode='w' if i == 0 else 'a', **dataset.attr)
 
     return ofile
 
@@ -2079,7 +2114,7 @@ def _wrhdf_nd(hdf_filename: str,
     >>> from pathlib import Path
     >>> from psi_io.psi_io import _wrhdf_nd
     >>> from psi_io import read_hdf_data
-    >>> f = np.ones((10, 20, 30), dtype=np.float32)
+    >>> f = np.ones((30, 20, 10), dtype=np.float32)
     >>> r = np.linspace(1.0, 5.0, 10, dtype=np.float32)
     >>> t = np.linspace(0.0, 3.14, 20, dtype=np.float32)
     >>> p = np.linspace(0.0, 6.28, 30, dtype=np.float32)
@@ -2087,7 +2122,7 @@ def _wrhdf_nd(hdf_filename: str,
     ...     _wrhdf_nd(Path(d) / "out.h5", f, r, t, p, dimensionality=3)
     ...     data, *_ = read_hdf_data(Path(d) / "out.h5")
     ...     data.shape
-    (10, 20, 30)
+    (30, 20, 10)
     """
     if data.ndim != dimensionality:
         err = f'Expected {dimensionality}D data, got {data.ndim}D data instead.'
@@ -2217,7 +2252,8 @@ def _read_h5_meta(ifile: PathLike, /,
         if dataset_id:
             datasets = (dataset_id, hdf[dataset_id]),
         else:
-            datasets = ((k, v) for k, v in hdf.items() if not v.is_scale)
+            datasets = ((k, v) for k, v in hdf.items()
+                        if isinstance(v, h5.Dataset) and not v.is_scale)
 
         # One should avoid multiple calls to ``dimproxy[0]`` – *e.g.* ``dimproxy[0].dtype`` and
         # ``dimproxy[0].shape`` – because the __getitem__ method creates and returns a new
@@ -2550,14 +2586,43 @@ def _read_h4_by_ivalue(ifile: PathLike, /,
     return dataset
 
 
+def _h4_attribute(value: Any) -> Tuple[int, Any]:
+    """Resolve an attribute value to the ``(SDC type, value)`` pair pyhdf needs.
+
+    Parameters
+    ----------
+    value : Any
+        The attribute value.
+
+    Returns
+    -------
+    out : tuple[int, Any]
+        The SDC type constant and the value as a Python object.
+
+    Raises
+    ------
+    KeyError
+        If the value's dtype has no HDF4 equivalent.
+    """
+    npv = np.asarray(value)
+    val = npv.tolist()
+    if isinstance(val, bytes):
+        val = val.decode('latin-1')
+    return _dtype_to_sdc(npv.dtype), val
+
+
 def _write_h4_data(ifile: PathLike, /,
                    data: np.ndarray,
                    *scales: Sequence[np.ndarray],
                    dataset_id: Optional[str] = None,
                    sync_dtype: bool = False,
                    strict: bool = True,
+                   mode: Literal['w', 'a'] = 'w',
                    **kwargs) -> Path:
     """HDF4 (.hdf) version of :func:`write_hdf_data`.
+
+    The keyword-only ``mode`` is ``'w'`` to truncate the file or ``'a'`` to add
+    the dataset to an existing file.
 
     Examples
     --------
@@ -2573,34 +2638,42 @@ def _write_h4_data(ifile: PathLike, /,
     (10,)
     """
     dataid = dataset_id or PSI_DATA_ID['h4']
-    h4file = h4.SD(str(ifile), h4.SDC.WRITE | h4.SDC.CREATE | h4.SDC.TRUNC)
-    sds_id = h4file.create(dataid, _dtype_to_sdc(data.dtype), data.shape)
+    data_sdc = _dtype_to_sdc(data.dtype)
 
-    if scales:
-        for i, scale in enumerate(reversed(scales)):
-            if scale is not None:
-                if sync_dtype:
-                    scale = scale.astype(data.dtype)
-                sds_id.dim(i).setscale(_dtype_to_sdc(scale.dtype), scale.tolist())
+    prepared_scales = []
+    for i, scale in enumerate(reversed(scales)):
+        if scale is not None:
+            if sync_dtype:
+                scale = scale.astype(data.dtype)
+            prepared_scales.append((i, scale, _dtype_to_sdc(scale.dtype)))
 
-    if kwargs:
-        for k, v in kwargs.items():
-            npv = np.asarray(v)
-            attr_ = sds_id.attr(k)
-            try:
-                val = npv.tolist()
-                if isinstance(val, bytes):
-                    val = val.decode('latin-1')
-                attr_.set(_dtype_to_sdc(npv.dtype), val)
-            except KeyError as e:
-                if strict:
-                    raise KeyError(f"Failed to set attribute '{k}' on dataset '{dataid}'") from e
-                else:
-                    print(f"Warning: Failed to set attribute '{k}' on dataset '{dataid}'; skipping.")
+    prepared_attrs = []
+    for k, v in kwargs.items():
+        try:
+            prepared_attrs.append((k, *_h4_attribute(v)))
+        except KeyError as e:
+            if strict:
+                msg = f"Failed to set attribute '{k}' on dataset '{dataid}'"
+                raise KeyError(msg) from e
+            msg = f"Failed to set attribute '{k}' on dataset '{dataid}'; skipping."
+            warnings.warn(msg, UserWarning, stacklevel=4)
 
-    sds_id.set(data)
-    sds_id.endaccess()
-    h4file.end()
+    flags = h4.SDC.WRITE | h4.SDC.CREATE
+    if mode == 'w':
+        flags |= h4.SDC.TRUNC
+    h4file = h4.SD(str(ifile), flags)
+    try:
+        sds_id = h4file.create(dataid, data_sdc, data.shape)
+        try:
+            for i, scale, scale_sdc in prepared_scales:
+                sds_id.dim(i).setscale(scale_sdc, scale.tolist())
+            for k, sdc, val in prepared_attrs:
+                sds_id.attr(k).set(sdc, val)
+            sds_id.set(data)
+        finally:
+            sds_id.endaccess()
+    finally:
+        h4file.end()
 
     return ifile
 
@@ -2611,8 +2684,14 @@ def _write_h5_data(ifile: PathLike, /,
                    dataset_id: Optional[str] = None,
                    sync_dtype: bool = False,
                    strict: bool = True,
+                   mode: Literal['w', 'a'] = 'w',
                    **kwargs) -> Path:
     """HDF5 (.h5) version of :func:`write_hdf_data`.
+
+    The keyword-only ``mode`` is ``'w'`` to truncate the file or ``'a'`` to add
+    the dataset to an existing file.  In ``'a'`` mode a scale whose default name
+    (``dim1``, ``dim2``, ...) is already taken is stored as ``<dataset_id>_dim1``,
+    etc.
 
     Examples
     --------
@@ -2628,7 +2707,7 @@ def _write_h5_data(ifile: PathLike, /,
     (10,)
     """
     dataid = dataset_id or PSI_DATA_ID['h5']
-    with h5.File(ifile, "w") as h5file:
+    with h5.File(ifile, mode) as h5file:
         dataset = h5file.create_dataset(dataid, data=data, dtype=data.dtype, shape=data.shape)
 
         if scales:
@@ -2636,9 +2715,12 @@ def _write_h5_data(ifile: PathLike, /,
                 if scale is not None:
                     if sync_dtype:
                         scale = scale.astype(data.dtype)
-                    h5file.create_dataset(f"dim{i+1}", data=scale, dtype=scale.dtype, shape=scale.shape)
-                    h5file[dataid].dims[i].attach_scale(h5file[f"dim{i+1}"])
-                    h5file[dataid].dims[i].label = f"dim{i+1}"
+                    scale_name = f"dim{i+1}"
+                    if scale_name in h5file:
+                        scale_name = f"{dataid}_{scale_name}"
+                    h5file.create_dataset(scale_name, data=scale, dtype=scale.dtype, shape=scale.shape)
+                    h5file[dataid].dims[i].attach_scale(h5file[scale_name])
+                    h5file[dataid].dims[i].label = scale_name
 
         if kwargs:
             for key, value in kwargs.items():
@@ -2653,7 +2735,8 @@ def _write_h5_data(ifile: PathLike, /,
                     if strict:
                         raise TypeError(f"Failed to set attribute '{key}' on dataset '{dataid}'") from e
                     else:
-                        print(f"Warning: Failed to set attribute '{key}' on dataset '{dataid}'; skipping.")
+                        msg = f"Failed to set attribute '{key}' on dataset '{dataid}'; skipping."
+                        warnings.warn(msg, UserWarning, stacklevel=4)
 
     return ifile
 
@@ -2662,26 +2745,23 @@ def _write_h4_meta(ifile: PathLike, /,
                    meta: Optional[Mapping[str, Mapping[str, Any]]] = None,
                    **kwargs) -> Path:
     """HDF4 (.hdf) version of :func:`write_hdf_meta`."""
-    metadata = dict(meta or {})
-    h4file = h4.SD(str(ifile), h4.SDC.READ | h4.SDC.WRITE)
+    file_attrs = [(k, *_h4_attribute(v)) for k, v in kwargs.items()]
+    dataset_attrs = {key: [(k, *_h4_attribute(v)) for k, v in dict(value).items()]
+                     for key, value in dict(meta or {}).items()}
 
-    for k, v in kwargs.items():
-        npv = np.asarray(v)
-        attr_ = h4file.attr(k)
-        val = npv.tolist()
-        if isinstance(val, bytes):
-            val = val.decode('latin-1')
-        attr_.set(_dtype_to_sdc(npv.dtype), val)
-    for key, value in metadata.items():
-        sds_id = h4file.select(key)
-        for k, v in dict(value).items():
-            npv = np.asarray(v)
-            attr_ = sds_id.attr(k)
-            val = npv.tolist()
-            if isinstance(val, bytes):
-                val = val.decode('latin-1')
-            attr_.set(_dtype_to_sdc(npv.dtype), val)
-    h4file.end()
+    h4file = h4.SD(str(ifile), h4.SDC.READ | h4.SDC.WRITE)
+    try:
+        for k, sdc, val in file_attrs:
+            h4file.attr(k).set(sdc, val)
+        for key, attrs in dataset_attrs.items():
+            sds_id = h4file.select(key)
+            try:
+                for k, sdc, val in attrs:
+                    sds_id.attr(k).set(sdc, val)
+            finally:
+                sds_id.endaccess()
+    finally:
+        h4file.end()
 
     return ifile
 
