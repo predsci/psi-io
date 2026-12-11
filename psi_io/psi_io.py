@@ -1775,6 +1775,15 @@ def sp_interpolate_slice_from_hdf(*xi, **kwargs):
     :class:`~scipy.interpolate.RegularGridInterpolator`, and evaluates it at
     the requested fixed coordinates to produce the slice.
 
+    When every value in `*xi` is ``None`` or a real scalar, between one and
+    three of them are scalars, and the only keyword argument given is
+    ``dataset_id`` (``return_scales`` is ignored), the work is delegated to
+    :func:`np_interpolate_slice_from_hdf` (with ``bounds_error=True``), which
+    is faster, and the result is returned as ``float64``.  Every other call
+    (value ranges, other keyword arguments, or no fixed dimension) uses
+    :class:`~scipy.interpolate.RegularGridInterpolator`.  Either way, a fixed
+    value outside the range of its scale raises :exc:`ValueError`.
+
     .. note::
        The returned slice is Fortran-ordered, *e.g.* radial slices have shape
        :math:`(n_\phi, n_\theta)`, and :math:`\phi` slices have shape
@@ -1806,6 +1815,14 @@ def sp_interpolate_slice_from_hdf(*xi, **kwargs):
     """
     filepath, *args = xi
     kwargs.pop('return_scales', None)
+    n_fixed = sum(isinstance(a, numbers.Real) for a in args)
+    # np_interpolate_slice_from_hdf is only equivalent for scalar-or-None arguments
+    # with at most 3 fixed axes; ranges and other keywords need the SciPy path.
+    if (0 < n_fixed <= 3
+            and all(a is None or isinstance(a, numbers.Real) for a in args)
+            and set(kwargs) <= {'dataset_id'}):
+        slice_, *scales = np_interpolate_slice_from_hdf(filepath, *args, bounds_error=True, **kwargs)
+        return np.asarray(slice_, dtype=np.float64)[()], *scales
     result = read_hdf_by_value(filepath, *args, **kwargs)
     interpolator = instantiate_linear_interpolator(*result)
     grid = [yi[0] if yi[0] is not None else yi[1] for yi in zip(args, result[1:])]
@@ -2372,7 +2389,12 @@ def _read_h5_data(ifile: PathLike, /,
     """
     with h5.File(ifile, 'r') as hdf:
         data = hdf[dataset_id or PSI_DATA_ID['h5']]
-        dataset = data[:]
+        # read_direct is only valid for non-scalar, non-empty numeric datasets
+        if data.shape and data.size and data.dtype.kind in 'iufb':
+            dataset = np.empty(data.shape, data.dtype)
+            data.read_direct(dataset)
+        else:
+            dataset = data[:]
         if return_scales:
             scales = [dim[0][:] for dim in data.dims if dim]
             return dataset, *scales
@@ -2480,16 +2502,20 @@ def _read_h5_by_value(ifile: PathLike, /,
         if len(xi) != data.ndim:
             raise ValueError(f"len(xi) must equal the number of scales for {dataset_id}")
         slices = []
+        scales = []
         for dimproxy, value in zip(data.dims, xi):
             if dimproxy:
-                slices.append(_parse_value_inputs(dimproxy[0], value))
+                scale = dimproxy[0][:] if value is not None or return_scales else None
+                slice_ = _parse_value_inputs(scale, value)
+                slices.append(slice_)
+                if return_scales:
+                    scales.append(scale[slice_])
             elif value is None:
                 slices.append(slice(None))
             else:
                 raise ValueError("Cannot slice by value on dimension without scales")
         dataset = data[tuple(reversed(slices))]
         if return_scales:
-            scales = [dim[0][si] for si, dim in zip(slices, data.dims) if dim]
             return dataset, *scales
         return dataset
 
@@ -2516,16 +2542,20 @@ def _read_h4_by_value(ifile: PathLike, /,
     if len(xi) != ndim:
         raise ValueError(f"len(xi) must equal the number of scales for {dataset_id}")
     slices = []
+    scales = []
     for (k_, v_), value in zip(reversed(data.dimensions(full=1).items()), xi):
         if v_[3] != 0:
-            slices.append(_parse_value_inputs(hdf.select(k_), value))
+            scale = hdf.select(k_)[:] if value is not None or return_scales else None
+            slice_ = _parse_value_inputs(scale, value)
+            slices.append(slice_)
+            if return_scales:
+                scales.append(scale[slice_])
         elif value is None:
             slices.append(slice(None))
         else:
             raise ValueError("Cannot slice by value on dimension without scales")
     dataset = data[tuple(reversed(slices))]
     if return_scales:
-        scales = [hdf.select(k_)[si] for si, (k_, v_) in zip(slices, reversed(data.dimensions(full=1).items())) if v_[3]]
         return dataset, *scales
     return dataset
 
@@ -3070,7 +3100,7 @@ def _parse_index_inputs(input: Union[int, slice, Sequence[Union[int, None]], Non
         raise TypeError("Unsupported input type for slicing.")
 
 
-def _parse_value_inputs(dimproxy,
+def _parse_value_inputs(scale: Optional[np.ndarray],
                         value,
                         scale_exists: bool = True
                         ) -> slice:
@@ -3078,8 +3108,9 @@ def _parse_value_inputs(dimproxy,
 
     Parameters
     ----------
-    dimproxy : array-like
-        The coordinate array (scale) for the dimension, supporting ``[:]`` indexing.
+    scale : np.ndarray | None
+        The in-memory coordinate array (scale) for the dimension.  Only used
+        (and may be ``None``) when ``value`` is ``None``.
     value : float | tuple[float | None, float | None] | None
         The target value or range:
 
@@ -3117,7 +3148,7 @@ def _parse_value_inputs(dimproxy,
         return slice(None)
     if not scale_exists:
         raise ValueError("Cannot parse value inputs when scale does not exist.")
-    dim = dimproxy[:]
+    dim = scale
     if np.ndim(value) == 0:
         insert_index = np.searchsorted(dim, value)
         return slice(*_check_index_ranges(dim.size, insert_index, insert_index))

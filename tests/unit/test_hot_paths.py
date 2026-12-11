@@ -1,0 +1,120 @@
+"""Equivalence tests for the I/O hot-path optimizations in ``psi_io.psi_io``."""
+import h5py as h5
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose, assert_array_equal
+
+from psi_io import (np_interpolate_slice_from_hdf,
+                    read_hdf_by_index,
+                    read_hdf_by_value,
+                    read_hdf_data,
+                    sp_interpolate_slice_from_hdf,
+                    write_hdf_data)
+from tests.conftest import HDF_VERSION_MAPPINGS
+
+NR, NT, NP = 10, 6, 5
+R_SCALE = np.linspace(1.0, 10.0, NR)
+T_SCALE = np.linspace(0.0, 3.0, NT)
+P_SCALE = np.linspace(0.0, 6.0, NP)
+SCALES = (R_SCALE, T_SCALE, P_SCALE)
+DATA_3D = (2.0 * R_SCALE[None, None, :]
+           + 3.0 * T_SCALE[None, :, None] ** 2
+           + 0.5 * P_SCALE[:, None, None] ** 3)
+
+
+def _path(tmp_path, hdf_version, name="cube"):
+    return tmp_path / f"{name}{HDF_VERSION_MAPPINGS[hdf_version]['extension']}"
+
+
+@pytest.fixture
+def cube(hdf_version, tmp_path):
+    path = _path(tmp_path, hdf_version)
+    write_hdf_data(path, DATA_3D, *SCALES)
+    return path
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64", "int16", "int32"])
+@pytest.mark.parametrize("ndim", [1, 2, 3])
+def test_read_hdf_data_round_trip(hdf_version, tmp_path, dtype, ndim):
+    shape = (NP, NT, NR)[-ndim:]
+    data = np.arange(np.prod(shape)).reshape(shape).astype(dtype)
+    path = _path(tmp_path, hdf_version)
+    write_hdf_data(path, data, *SCALES[:ndim])
+    out, *scales = read_hdf_data(path)
+    assert out.dtype == data.dtype
+    assert out.shape == data.shape
+    assert_array_equal(out, data)
+    assert len(scales) == ndim
+    assert_allclose(scales[0], R_SCALE)
+
+
+@pytest.mark.h5
+def test_read_hdf_data_non_fast_path_datasets(tmp_path):
+    path = tmp_path / "odd.h5"
+    with h5.File(path, "w") as f:
+        f.create_dataset("str", data=np.array([b"ab", b"cde"], dtype="S3"))
+        f.create_dataset("vstr", data=["x", "yz"], dtype=h5.string_dtype())
+        f.create_dataset("empty", shape=(0, 3), dtype="float32")
+        f.create_dataset("be", data=np.arange(6, dtype=">f8").reshape(2, 3))
+    assert_array_equal(read_hdf_data(path, dataset_id="str", return_scales=False),
+                       np.array([b"ab", b"cde"], dtype="S3"))
+    assert list(read_hdf_data(path, dataset_id="vstr", return_scales=False)) == [b"x", b"yz"]
+    empty = read_hdf_data(path, dataset_id="empty", return_scales=False)
+    assert empty.shape == (0, 3) and empty.dtype == np.float32
+    be = read_hdf_data(path, dataset_id="be", return_scales=False)
+    assert_array_equal(be, np.arange(6).reshape(2, 3))
+    assert be.dtype == np.dtype(">f8")
+
+
+@pytest.mark.parametrize("values, indices", [
+    ((None, None, None), (None, None, None)),
+    ((4.5, None, None), (slice(3, 5), None, None)),
+    ((None, 1.1, None), (None, slice(1, 3), None)),
+    ((None, None, 2.5), (None, None, slice(1, 3))),
+    ((4.5, 1.1, 2.5), (slice(3, 5), slice(1, 3), slice(1, 3))),
+    ((None, (0.7, 2.2), (1.0, 4.0)), (None, slice(1, 5), slice(0, 4))),
+])
+def test_read_by_value_matches_read_by_index(cube, values, indices):
+    expected = read_hdf_by_index(cube, *indices)
+    actual = read_hdf_by_value(cube, *values)
+    assert len(actual) == len(expected)
+    for a, e in zip(actual, expected):
+        assert a.dtype == e.dtype
+        assert_array_equal(a, e)
+
+
+@pytest.mark.parametrize("xi", [
+    (4.3, None, None),
+    (None, 1.1, None),
+    (None, None, 2.5),
+    (4.3, 1.1, None),
+    (4.3, None, 2.5),
+    (None, 1.1, 2.5),
+    (4.3, 1.1, 2.5),
+])
+def test_sp_slice_matches_np_slice(cube, xi):
+    sp_out = sp_interpolate_slice_from_hdf(cube, *xi)
+    np_out = np_interpolate_slice_from_hdf(cube, *xi)
+    assert np.asarray(sp_out[0]).dtype == np.float64
+    assert_allclose(sp_out[0], np_out[0])
+    assert len(sp_out) == len(np_out)
+    for s, n in zip(sp_out[1:], np_out[1:]):
+        assert_array_equal(s, n)
+
+
+def test_sp_slice_float32_returns_float64(hdf_version, tmp_path):
+    path = _path(tmp_path, hdf_version, "f32")
+    write_hdf_data(path, DATA_3D.astype(np.float32), *SCALES)
+    out = sp_interpolate_slice_from_hdf(path, 4.3, None, None)
+    assert out[0].dtype == np.float64
+
+
+def test_sp_slice_range_argument_still_works(cube):
+    out = sp_interpolate_slice_from_hdf(cube, 4.3, (0.7, 2.2), None)
+    assert out[0].ndim == 1
+    assert np.all(np.isfinite(out[0]))
+
+
+def test_sp_slice_out_of_range_raises(cube):
+    with pytest.raises(ValueError):
+        sp_interpolate_slice_from_hdf(cube, 99.0, None, None)

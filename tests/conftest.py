@@ -203,3 +203,19 @@ def cheap_file(hdf_version, data_dir: Path) -> Dict[str, Path]:
             True,
         )
     return small_filepath
+
+
+@pytest.fixture(scope="session")
+def large_cube_file(hdf_version, data_dir: Path) -> Path:
+    """A float32 3-D file of shape ``(299, 142, 255)`` with scales ``(r, t, p)``."""
+    import numpy as np
+    from psi_io import write_hdf_data
+
+    filepath = data_dir / f"large_cube{HDF_VERSION_MAPPINGS[hdf_version]['extension']}"
+    if not filepath.exists():
+        r = np.linspace(1.0, 30.0, 255)
+        t = np.linspace(0.0, np.pi, 142)
+        p = np.linspace(0.0, 2 * np.pi, 299)
+        data = (r[None, None, :] * np.sin(t)[None, :, None] * np.cos(p)[:, None, None]).astype("float32")
+        write_hdf_data(filepath, data, r, t, p)
+    return filepath
