@@ -1,4 +1,5 @@
 import importlib
+import importlib.util
 import sys
 from pathlib import Path
 from typing import Dict
@@ -9,7 +10,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-print(sys.path)
 
 from tests.utils import generate_mock_data, generate_mock_files
 
@@ -25,6 +25,13 @@ HDF_VERSION_MAPPINGS = {
         "scale_id": "dim"
     },
 }
+
+try:
+    import pyhdf  # noqa: F401
+    HDF4_AVAILABLE = True
+except ImportError:
+    HDF4_AVAILABLE = False
+requires_pyhdf = pytest.mark.skipif(not HDF4_AVAILABLE, reason="pyhdf is not installed")
 
 VERSION_PARAMS = ["h4", "h5"]
 DATATYPE_PARAMS = ["float32", "float64", "int16", "int32"]
@@ -55,6 +62,8 @@ def scaleid_mapping():
                     pytest.param("h5", marks=pytest.mark.h5),
                 ])
 def hdf_version(request) -> str:
+    if request.param == "h4" and not HDF4_AVAILABLE:
+        pytest.skip("pyhdf is not installed")
     return request.param
 
 
@@ -152,6 +161,8 @@ def combined_files(data_dir: Path) -> Dict[str, Path]:
     }
 
     for phdfversions in VERSION_PARAMS:
+        if phdfversions == "h4" and not HDF4_AVAILABLE:
+            continue
         for pdatatypes in DATATYPE_PARAMS:
             for pdimensions in DIMENSIONALITY_PARAMS:
                 for pscales in SCALE_PARAMS:

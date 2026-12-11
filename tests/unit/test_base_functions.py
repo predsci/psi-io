@@ -16,7 +16,7 @@ from psi_io import (read_hdf_data,
                     get_scales_1d, get_scales_2d, get_scales_3d,
                     convert_psih4_to_psih5
                     )
-from tests.conftest import HDF_VERSION_MAPPINGS
+from tests.conftest import HDF_VERSION_MAPPINGS, requires_pyhdf
 from tests.utils import generate_data_shape, generate_mock_data
 
 
@@ -59,6 +59,7 @@ def test_read_hdf_data(hdf_version, datatype, dimensionality, scales_included, g
 
 
 @pytest.mark.h4
+@requires_pyhdf
 def test_h4_h5_data_equivalence(datatype, dimensionality, scales_included, combined_files):
     h4result = read_hdf_data(combined_files['h4'][datatype][dimensionality][scales_included])
     h5result = read_hdf_data(combined_files['h5'][datatype][dimensionality][scales_included])
@@ -269,6 +270,8 @@ def test_compare_problematic_metadata_equivalence(tmp_path, hdf_version, strict_
                                   strict=strict_write, **{**object_meta, **written_meta})
 
 
+@pytest.mark.h4
+@requires_pyhdf
 def test_compare_h4_h5_data_equivalence(datatype, dimensionality, scales_included, combined_files):
     h4result = read_hdf_data(combined_files['h4'][datatype][dimensionality][scales_included])
     h5result = read_hdf_data(combined_files['h5'][datatype][dimensionality][scales_included])
@@ -276,6 +279,8 @@ def test_compare_h4_h5_data_equivalence(datatype, dimensionality, scales_include
         assert_array_equal(h4array, h5array)
 
 
+@pytest.mark.h4
+@requires_pyhdf
 def test_convert_psih4_to_psih5_equivalence(tmp_path, datatype, dimensionality, scales_included, combined_files):
     h4_fp = combined_files['h4'][datatype][dimensionality][scales_included]
     conversion_fp = (tmp_path / f"converted_{h4_fp.name}").with_suffix(HDF_VERSION_MAPPINGS['h5']['extension'])
