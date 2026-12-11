@@ -70,13 +70,7 @@ from typing import TYPE_CHECKING, Optional, Literal, ClassVar, Mapping
 import numpy as np
 import h5py as h5
 import astropy.units as u
-from astropy.table import QTable
 from numpy.lib.recfunctions import structured_to_unstructured
-try:
-    from scipy.interpolate import RegularGridInterpolator
-except ImportError:
-    RegularGridInterpolator = None  # type: ignore[assignment,misc]
-
 if TYPE_CHECKING:
     from astropy.units.typing import UnitLike, QuantityLike
 
@@ -580,12 +574,12 @@ def _apply_units(data: u.Quantity,
     return data.to(unit)
 
 
-def _cast_to_slice(input: None | int | slice | Sequence) -> slice:
+def _cast_to_slice(input: None | numbers.Integral | slice | Sequence) -> slice:
     """Convert a dimension index argument to a :class:`slice` object.
 
     Parameters
     ----------
-    input : None, int, slice, list, or tuple
+    input : None, numbers.Integral, slice, list, or tuple
         - ``None`` → ``slice(None)`` (full axis).
         - :class:`numbers.Integral` → ``slice(input, input + 1)`` (single element, axis
           retained).  ``-1`` gives ``slice(-1, None)`` and other negative integers give
@@ -1139,7 +1133,11 @@ class _HdfArray(ABC):
         out : Quantity
             Sliced and remeshed data multiplied by :attr:`unit`.
         """
-        return _remesh_array(self[args], remesh=remesh, order=self.order) * self.unit
+        arr = _remesh_array(self[args], remesh=remesh, order=self.order)
+        if self._vcache is not None and np.may_share_memory(arr, self._vcache):
+            # Copy so the returned Quantity never aliases the reader's cache.
+            return arr * self.unit
+        return arr << self.unit
 
     def load(self, **kwargs):
         """Load the full dataset into the in-memory cache.
@@ -1620,8 +1618,13 @@ class _HdfData(_HdfArray, ABC):
         >>> result = reader.interp(positions)  # doctest: +SKIP
         """
         _except_no_scipy()
-        positions = QTable(data, names=self.scales._fields, units=[scale.unit for scale in self.scales])
-        positions = structured_to_unstructured(positions.as_array())
+        from scipy.interpolate import RegularGridInterpolator
+        if type(data) is np.ndarray and data.ndim == 2 and data.shape[-1] == self.ndim:
+            positions = np.asarray(data, dtype=float)
+        else:
+            from astropy.table import QTable
+            positions = QTable(data, names=self.scales._fields, units=[scale.unit for scale in self.scales])
+            positions = structured_to_unstructured(positions.as_array())
 
         bounds_error = kwargs.get('bounds_error', True)
         vslice_args = [(np.min(positions[:, i]), np.max(positions[:, i]))
@@ -1793,6 +1796,7 @@ class _HdfData(_HdfArray, ABC):
                 scale.load()
         if interp:
             _except_no_scipy()
+            from scipy.interpolate import RegularGridInterpolator
             arr = self._vcache[:].T if self._reverse else self._vcache[:]
             self._icache = RegularGridInterpolator(
                 [scale[:] for scale in self.scales], arr

@@ -10,7 +10,14 @@ from psi_io import (np_interpolate_slice_from_hdf,
                     read_hdf_data,
                     sp_interpolate_slice_from_hdf,
                     write_hdf_data)
+from psi_io.mhd_io import PsiData
 from tests.conftest import HDF_VERSION_MAPPINGS
+
+try:
+    import scipy  # noqa: F401
+    _HAS_SCIPY = True
+except ImportError:
+    _HAS_SCIPY = False
 
 NR, NT, NP = 10, 6, 5
 R_SCALE = np.linspace(1.0, 10.0, NR)
@@ -118,3 +125,40 @@ def test_sp_slice_range_argument_still_works(cube):
 def test_sp_slice_out_of_range_raises(cube):
     with pytest.raises(ValueError):
         sp_interpolate_slice_from_hdf(cube, 99.0, None, None)
+
+
+@pytest.fixture
+def mas_file(tmp_path):
+    path = tmp_path / "br001001.h5"
+    write_hdf_data(path, DATA_3D.astype("float32"), *SCALES)
+    return path
+
+
+def test_lazy_cache_read_does_not_alias(mas_file):
+    reader = PsiData(mas_file, model='mas', cache='lazy')
+    first = reader.read(scales=False)
+    expected = first.value.copy()
+    first.value[...] = -1.0
+    assert_array_equal(reader.read(scales=False).value, expected)
+    reader.read(slice(None), 0, scales=False).value[...] = -2.0
+    assert_array_equal(reader.read(scales=False).value, expected)
+
+
+def test_uncached_read_matches_read_hdf_data(mas_file):
+    data, *_ = read_hdf_data(mas_file)
+    reader = PsiData(mas_file, model='mas', cache=None)
+    out = reader.read(scales=False)
+    assert_array_equal(out.value, data)
+    assert out.unit == reader.unit
+
+
+@pytest.mark.skipif(not _HAS_SCIPY, reason="scipy is required for interpolation")
+def test_interp_ndarray_equals_column_list(mas_file):
+    pts = np.column_stack([np.linspace(2.0, 8.0, 7),
+                           np.linspace(0.5, 2.5, 7),
+                           np.linspace(1.0, 5.0, 7)])
+    reader = PsiData(mas_file, model='mas', cache='eager')
+    from_array = reader.interp(pts)
+    from_columns = reader.interp([pts[:, 0], pts[:, 1], pts[:, 2]])
+    assert_allclose(from_array.value, from_columns.value)
+    assert from_array.unit == from_columns.unit

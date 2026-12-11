@@ -1,4 +1,9 @@
+import shutil
+
+import numpy as np
 import pytest
+
+from psi_io.mhd_io import PsiData
 
 from psi_io.psi_io import (read_hdf_meta, read_hdf_by_index, read_hdf_by_value, read_hdf_by_ivalue,
                            read_hdf_data, write_hdf_data, np_interpolate_slice_from_hdf,
@@ -122,6 +127,46 @@ def test_sp_interpolate_slice_from_hdf(benchmark, hdf_version, large_cube_file, 
         sp_interpolate_slice_from_hdf,
         args=(large_cube_file, *slice_values),
         iterations=5,    # per round
+        rounds=10,       # number of rounds
+        warmup_rounds=1,
+    )
+
+
+@pytest.fixture
+def mas_cube_file(large_cube_file, tmp_path):
+    """A copy of ``large_cube_file`` named so ``model='mas'`` infers its metadata."""
+    path = tmp_path / f"br002001{large_cube_file.suffix}"
+    shutil.copy(large_cube_file, path)
+    return path
+
+
+@pytest.mark.parametrize("cache", [None, "lazy"], ids=["uncached", "lazy"])
+@pytest.mark.psidata_read
+def test_psidata_read(benchmark, hdf_version, mas_cube_file, cache):
+    def run():
+        return PsiData(mas_cube_file, model='mas', cache=cache).read(scales=False)
+
+    benchmark.pedantic(
+        run,
+        iterations=5,    # per round
+        rounds=10,       # number of rounds
+        warmup_rounds=1,
+    )
+
+
+@pytest.mark.psidata_interp
+def test_psidata_interp(benchmark, hdf_version, mas_cube_file):
+    pytest.importorskip("scipy")
+    rng = np.random.default_rng(0)
+    points = np.column_stack([rng.uniform(2.0, 25.0, 1000),
+                              rng.uniform(0.2, 2.9, 1000),
+                              rng.uniform(0.2, 6.0, 1000)])
+    reader = PsiData(mas_cube_file, model='mas', cache='eager')
+    reader.interp(points)
+    benchmark.pedantic(
+        reader.interp,
+        args=(points,),
+        iterations=20,   # per round
         rounds=10,       # number of rounds
         warmup_rounds=1,
     )

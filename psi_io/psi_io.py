@@ -84,6 +84,7 @@ __all__ = [
     "convert_psih4_to_psih5"
 ]
 
+import importlib.util
 import math
 import numbers
 import warnings
@@ -135,11 +136,7 @@ except ImportError:
     H4_AVAILABLE = False
     DTYPE_TO_SDC = {}
 
-try:
-    from scipy.interpolate import RegularGridInterpolator
-    SCIPY_AVAILABLE = True
-except ImportError:
-    SCIPY_AVAILABLE = False
+SCIPY_AVAILABLE = importlib.util.find_spec("scipy") is not None
 
 
 # Functions to stop execution if a package doesn't exist.
@@ -1736,6 +1733,7 @@ def instantiate_linear_interpolator(*args, **kwargs):
     array(-0.00117191)
     """
     _except_no_scipy()
+    from scipy.interpolate import RegularGridInterpolator
     return RegularGridInterpolator(
         values=args[0].T,
         points=args[1:],
