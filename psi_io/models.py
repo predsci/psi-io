@@ -371,7 +371,7 @@ __all__ = [
     "get_psi_scale_properties",
     "parse_psi_filename_schema",
     "extract_quantity_from_filepath",
-    "extract_sequence_from_filepath"
+    "extract_sequence_from_filepath",
 ]
 
 import re
@@ -383,7 +383,18 @@ from typing import Literal, Optional, Callable
 import astropy.units as u
 
 from psi_io.mesh import ArrayOrdering, Mesh
-from psi_io.units import MAS_v, MAS_b, MAS_j, MAS_t, MAS_n, MAS_p, MAS_heat, POT3D_b, PSI_rsun, PSI_angle
+from psi_io.units import (
+    MAS_v,
+    MAS_b,
+    MAS_j,
+    MAS_t,
+    MAS_n,
+    MAS_p,
+    MAS_heat,
+    POT3D_b,
+    PSI_rsun,
+    PSI_angle,
+)
 
 
 @dataclass(frozen=True, repr=True)
@@ -613,8 +624,8 @@ class ModelProps(ScaleProps):
     unit: u.Unit
     scalar: bool
     _mesh: int
-    order: ArrayOrdering = 'F'
-    scales: tuple = tuple('rtp')
+    order: ArrayOrdering = "F"
+    scales: tuple = tuple("rtp")
 
     @property
     def mesh(self):
@@ -665,7 +676,7 @@ class ModelProps(ScaleProps):
         """
         dout = asdict(self)
         dout.update(mesh=self.mesh)
-        del dout['_mesh']
+        del dout["_mesh"]
         return dout
 
 
@@ -675,8 +686,25 @@ class ModelProps(ScaleProps):
 
 
 MasQuantities = Literal[
-    'vr', 'vt', 'vp', 'br', 'bt', 'bp', 'jr', 'jt', 'jp',
-    't', 'te', 'tp', 'rho', 'p', 'ep', 'em', 'zp', 'zm', 'heat'
+    "vr",
+    "vt",
+    "vp",
+    "br",
+    "bt",
+    "bp",
+    "jr",
+    "jt",
+    "jp",
+    "t",
+    "te",
+    "tp",
+    "rho",
+    "p",
+    "ep",
+    "em",
+    "zp",
+    "zm",
+    "heat",
 ]
 """Literal type alias for the 19 named MAS output quantities.
 
@@ -709,27 +737,33 @@ Heating
     ``'heat'`` — local coronal volumetric heating rate.
 """
 
-_MAS_QUANTITY_PROPS_MAPPING = MappingProxyType({
-    'vr': ModelProps('vr', 'MAS Velocity (Radial Component)', MAS_v, False, 0b011),
-    'vt': ModelProps('vt', 'MAS Velocity (Theta Component)', MAS_v, False, 0b101),
-    'vp': ModelProps('vp', 'MAS Velocity (Phi Component)', MAS_v, False, 0b110),
-    'br': ModelProps('br', 'MAS Magnetic Field (Radial Component)', MAS_b, False, 0b100),
-    'bt': ModelProps('bt', 'MAS Magnetic Field (Theta Component)', MAS_b, False, 0b010),
-    'bp': ModelProps('bp', 'MAS Magnetic Field (Phi Component)', MAS_b, False, 0b001),
-    'jr': ModelProps('jr', 'MAS Current Density (Radial Component)', MAS_j, False, 0b011),
-    'jt': ModelProps('jt', 'MAS Current Density (Theta Component)', MAS_j, False, 0b101),
-    'jp': ModelProps('jp', 'MAS Current Density (Phi Component)', MAS_j, False, 0b110),
-    't': ModelProps('t', 'MAS Temperature', MAS_t, True, 0b111),
-    'te': ModelProps('te', 'MAS Electron Temperature', MAS_t, True, 0b111),
-    'tp': ModelProps('tp', 'MAS Proton Temperature', MAS_t, True, 0b111),
-    'rho': ModelProps('rho', 'MAS Density', MAS_n, True, 0b111),
-    'p': ModelProps('p', 'MAS Pressure', MAS_p, True, 0b111),
-    'ep': ModelProps('ep', 'MAS Wave Energy Density (Parallel to the Field)', MAS_p, True, 0b111),
-    'em': ModelProps('em', 'MAS Wave Energy Density (Anti-Parallel to the Field)', MAS_p, True, 0b111),
-    'zp': ModelProps('zp', 'MAS Outward Propagating Wave Amplitude', MAS_v, True, 0b111),
-    'zm': ModelProps('zm', 'MAS Inward Propagating Wave Amplitude', MAS_v, True, 0b111),
-    'heat': ModelProps('heat', 'MAS Local Coronal Heating Rate', MAS_heat, True, 0b111),
-})
+_MAS_QUANTITY_PROPS_MAPPING = MappingProxyType(
+    {
+        "vr": ModelProps("vr", "MAS Velocity (Radial Component)", MAS_v, False, 0b011),
+        "vt": ModelProps("vt", "MAS Velocity (Theta Component)", MAS_v, False, 0b101),
+        "vp": ModelProps("vp", "MAS Velocity (Phi Component)", MAS_v, False, 0b110),
+        "br": ModelProps("br", "MAS Magnetic Field (Radial Component)", MAS_b, False, 0b100),
+        "bt": ModelProps("bt", "MAS Magnetic Field (Theta Component)", MAS_b, False, 0b010),
+        "bp": ModelProps("bp", "MAS Magnetic Field (Phi Component)", MAS_b, False, 0b001),
+        "jr": ModelProps("jr", "MAS Current Density (Radial Component)", MAS_j, False, 0b011),
+        "jt": ModelProps("jt", "MAS Current Density (Theta Component)", MAS_j, False, 0b101),
+        "jp": ModelProps("jp", "MAS Current Density (Phi Component)", MAS_j, False, 0b110),
+        "t": ModelProps("t", "MAS Temperature", MAS_t, True, 0b111),
+        "te": ModelProps("te", "MAS Electron Temperature", MAS_t, True, 0b111),
+        "tp": ModelProps("tp", "MAS Proton Temperature", MAS_t, True, 0b111),
+        "rho": ModelProps("rho", "MAS Density", MAS_n, True, 0b111),
+        "p": ModelProps("p", "MAS Pressure", MAS_p, True, 0b111),
+        "ep": ModelProps(
+            "ep", "MAS Wave Energy Density (Parallel to the Field)", MAS_p, True, 0b111
+        ),
+        "em": ModelProps(
+            "em", "MAS Wave Energy Density (Anti-Parallel to the Field)", MAS_p, True, 0b111
+        ),
+        "zp": ModelProps("zp", "MAS Outward Propagating Wave Amplitude", MAS_v, True, 0b111),
+        "zm": ModelProps("zm", "MAS Inward Propagating Wave Amplitude", MAS_v, True, 0b111),
+        "heat": ModelProps("heat", "MAS Local Coronal Heating Rate", MAS_heat, True, 0b111),
+    }
+)
 """Read-only mapping from MAS quantity name to its :class:`ModelProps` descriptor."""
 
 
@@ -770,8 +804,10 @@ def get_mas_quantity_properties(variable: MasQuantities) -> ModelProps:
     try:
         return _MAS_QUANTITY_PROPS_MAPPING[variable.lower()]
     except KeyError:
-        raise ValueError(f"Invalid variable {variable!r} for MAS model. "
-                         f"Valid options are: {', '.join(_MAS_QUANTITY_PROPS_MAPPING.keys())}") from None
+        raise ValueError(
+            f"Invalid variable {variable!r} for MAS model. "
+            f"Valid options are: {', '.join(_MAS_QUANTITY_PROPS_MAPPING.keys())}"
+        ) from None
 
 
 # ----------------------------------------------------------------
@@ -779,7 +815,11 @@ def get_mas_quantity_properties(variable: MasQuantities) -> ModelProps:
 # ----------------------------------------------------------------
 
 
-Pot3dQuantities = Literal['br', 'bt', 'bp',]
+Pot3dQuantities = Literal[
+    "br",
+    "bt",
+    "bp",
+]
 """Literal type alias for the 3 POT3D magnetic field output quantities.
 
 POT3D is a potential-field solver that outputs only the three spherical components of
@@ -805,11 +845,13 @@ the magnetic field: ``'br'`` (radial), ``'bt'`` (co-latitude), and ``'bp'``
     conversion.
 """
 
-_POT3D_QUANTITY_PROPS_MAPPING = MappingProxyType({
-    'br': ModelProps('br', 'POT3D Magnetic Field (Radial Component)', POT3D_b, False, 0b011),
-    'bt': ModelProps('bt', 'POT3D Magnetic Field (Theta Component)', POT3D_b, False, 0b101),
-    'bp': ModelProps('bp', 'POT3D Magnetic Field (Phi Component)', POT3D_b, False, 0b110),
-})
+_POT3D_QUANTITY_PROPS_MAPPING = MappingProxyType(
+    {
+        "br": ModelProps("br", "POT3D Magnetic Field (Radial Component)", POT3D_b, False, 0b011),
+        "bt": ModelProps("bt", "POT3D Magnetic Field (Theta Component)", POT3D_b, False, 0b101),
+        "bp": ModelProps("bp", "POT3D Magnetic Field (Phi Component)", POT3D_b, False, 0b110),
+    }
+)
 """Read-only mapping from POT3D quantity name to its :class:`ModelProps` descriptor."""
 
 
@@ -846,8 +888,10 @@ def get_pot3d_quantity_properties(variable: Pot3dQuantities) -> ModelProps:
     try:
         return _POT3D_QUANTITY_PROPS_MAPPING[variable.lower()]
     except KeyError:
-        raise ValueError(f"Invalid variable {variable!r} for POT3D model. "
-                         f"Valid options are: {', '.join(_POT3D_QUANTITY_PROPS_MAPPING.keys())}") from None
+        raise ValueError(
+            f"Invalid variable {variable!r} for POT3D model. "
+            f"Valid options are: {', '.join(_POT3D_QUANTITY_PROPS_MAPPING.keys())}"
+        ) from None
 
 
 # ----------------------------------------------------------------
@@ -855,7 +899,7 @@ def get_pot3d_quantity_properties(variable: Pot3dQuantities) -> ModelProps:
 # ----------------------------------------------------------------
 
 
-PsiScales = Literal['r', 'radius', 't', 'theta', 'p', 'phi']
+PsiScales = Literal["r", "radius", "t", "theta", "p", "phi"]
 """Literal type alias for the three PSI coordinate scale identifiers.
 
 ``'r'`` or ``'radius'``
@@ -867,19 +911,35 @@ PsiScales = Literal['r', 'radius', 't', 'theta', 'p', 'phi']
 """
 
 
-_BASE_SCALE_PROPS_MAPPING = MappingProxyType({
-    'r': ScaleProps('r', 'PSI Radial Scale (Solar Radii)', PSI_rsun,),
-    't': ScaleProps('t', 'PSI Theta Scale (Co-Latitude)', PSI_angle,),
-    'p': ScaleProps('p', 'PSI Phi Scale (Longitude)', PSI_angle,),
-})
+_BASE_SCALE_PROPS_MAPPING = MappingProxyType(
+    {
+        "r": ScaleProps(
+            "r",
+            "PSI Radial Scale (Solar Radii)",
+            PSI_rsun,
+        ),
+        "t": ScaleProps(
+            "t",
+            "PSI Theta Scale (Co-Latitude)",
+            PSI_angle,
+        ),
+        "p": ScaleProps(
+            "p",
+            "PSI Phi Scale (Longitude)",
+            PSI_angle,
+        ),
+    }
+)
 """Read-only mapping from coordinate scale label to its :class:`ScaleProps` descriptor."""
 
-_PSI_SCALE_PROPS_MAPPING = MappingProxyType({
-    **_BASE_SCALE_PROPS_MAPPING,
-    'radius': _BASE_SCALE_PROPS_MAPPING['r'],
-    'theta': _BASE_SCALE_PROPS_MAPPING['t'],
-    'phi': _BASE_SCALE_PROPS_MAPPING['p'],
-})
+_PSI_SCALE_PROPS_MAPPING = MappingProxyType(
+    {
+        **_BASE_SCALE_PROPS_MAPPING,
+        "radius": _BASE_SCALE_PROPS_MAPPING["r"],
+        "theta": _BASE_SCALE_PROPS_MAPPING["t"],
+        "phi": _BASE_SCALE_PROPS_MAPPING["p"],
+    }
+)
 """Read-only mapping from coordinate scale label to its :class:`ScaleProps` descriptor.
 
 Includes both the canonical short keys (``'r'``, ``'t'``, ``'p'``) and their long-form
@@ -923,8 +983,10 @@ def get_psi_scale_properties(variable: PsiScales) -> ScaleProps:
     try:
         return _PSI_SCALE_PROPS_MAPPING[variable.lower()]
     except KeyError:
-        raise ValueError(f"Invalid variable {variable!r} for PSI coordinate scale. "
-                         f"Valid options are: {', '.join(_PSI_SCALE_PROPS_MAPPING.keys())}") from None
+        raise ValueError(
+            f"Invalid variable {variable!r} for PSI coordinate scale. "
+            f"Valid options are: {', '.join(_PSI_SCALE_PROPS_MAPPING.keys())}"
+        ) from None
 
 
 # ----------------------------------------------------------------
@@ -932,7 +994,7 @@ def get_psi_scale_properties(variable: PsiScales) -> ScaleProps:
 # ----------------------------------------------------------------
 
 
-ModelType = Literal['mas', 'pot3d']
+ModelType = Literal["mas", "pot3d"]
 """Literal type alias for the two recognized PSI model types.
 
 ``'mas'``
@@ -942,9 +1004,12 @@ ModelType = Literal['mas', 'pot3d']
 """
 
 
-_PROP_GETTER_MAPPING = MappingProxyType({
-    'mas': get_mas_quantity_properties,
-    'pot3d': get_pot3d_quantity_properties,})
+_PROP_GETTER_MAPPING = MappingProxyType(
+    {
+        "mas": get_mas_quantity_properties,
+        "pot3d": get_pot3d_quantity_properties,
+    }
+)
 """Read-only mapping from model label to its :class:`ModelProps` getter function."""
 
 
@@ -982,11 +1047,14 @@ def get_model_prop_caller(model: ModelType) -> Callable:
     try:
         return _PROP_GETTER_MAPPING[model.lower()]
     except KeyError:
-        raise ValueError(f"Invalid model '{model}'. "
-                         f"Valid options are: {', '.join(_PROP_GETTER_MAPPING.keys())}") from None
+        raise ValueError(
+            f"Invalid model '{model}'. Valid options are: {', '.join(_PROP_GETTER_MAPPING.keys())}"
+        ) from None
 
 
-MATCH_QUANTITIES = '|'.join(re.escape(q) for q in sorted(_MAS_QUANTITY_PROPS_MAPPING.keys(), key=len, reverse=True))
+MATCH_QUANTITIES = "|".join(
+    re.escape(q) for q in sorted(_MAS_QUANTITY_PROPS_MAPPING.keys(), key=len, reverse=True)
+)
 """Regex alternation string matching any valid MAS quantity name (case-insensitive).
 
 Quantities are sorted longest-first to avoid partial matches (e.g. ``'heat'`` must be
@@ -1005,7 +1073,7 @@ True
 False
 """
 
-FILEPATH_SCHEMA = rf'^({MATCH_QUANTITIES})(\d{{3}}(?:\d{{3}})?)$'
+FILEPATH_SCHEMA = rf"^({MATCH_QUANTITIES})(\d{{3}}(?:\d{{3}})?)$"
 """Regex pattern for the strict MAS filename schema ``<quantity><sequence>``.
 
 The stem (filename without extension) must consist of exactly one recognized MAS
@@ -1035,7 +1103,9 @@ True
 False
 """
 
-_SUFFIX_PATTERN = re.compile(rf'(?<![a-zA-Z])({MATCH_QUANTITIES})(\d{{3}}(?:\d{{3}})?)$', re.IGNORECASE)
+_SUFFIX_PATTERN = re.compile(
+    rf"(?<![a-zA-Z])({MATCH_QUANTITIES})(\d{{3}}(?:\d{{3}})?)$", re.IGNORECASE
+)
 
 
 def extract_quantity_from_filepath(ifile: Path, default: Optional[str] = None) -> str | None:
@@ -1078,8 +1148,9 @@ def extract_quantity_from_filepath(ifile: Path, default: Optional[str] = None) -
     >>> extract_quantity_from_filepath(Path('unknown.h5'), default='br')
     'br'
     """
-    match = (_SUFFIX_PATTERN.search(ifile.stem)
-             or re.search(rf'(?<![a-zA-Z])({MATCH_QUANTITIES})(?![a-zA-Z])', ifile.stem, re.IGNORECASE))
+    match = _SUFFIX_PATTERN.search(ifile.stem) or re.search(
+        rf"(?<![a-zA-Z])({MATCH_QUANTITIES})(?![a-zA-Z])", ifile.stem, re.IGNORECASE
+    )
     return match.group(1).lower() if match else default
 
 
@@ -1124,7 +1195,7 @@ def extract_sequence_from_filepath(ifile: Path, default: Optional[int] = None) -
     suffix = _SUFFIX_PATTERN.search(ifile.stem)
     if suffix:
         return int(suffix.group(2))
-    match = re.search(r'(?<!\d)\d{3}(?:\d{3})?(?!\d)', ifile.stem)
+    match = re.search(r"(?<!\d)\d{3}(?:\d{3})?(?!\d)", ifile.stem)
     return int(match.group()) if match else default
 
 
@@ -1173,8 +1244,10 @@ def parse_psi_filename_schema(ifile: Path):
     """
     matches = re.match(FILEPATH_SCHEMA, ifile.stem, re.IGNORECASE)
     if not matches:
-        raise ValueError(f"Filename '{ifile.name}' does not match expected MAS filename schema: "
-                         f"'<quantity><sequence>'. Valid quantities are: {', '.join(_MAS_QUANTITY_PROPS_MAPPING.keys())}. "
-                         f"Sequence should be a 3 or 6 digit number.")
+        raise ValueError(
+            f"Filename '{ifile.name}' does not match expected MAS filename schema: "
+            f"'<quantity><sequence>'. Valid quantities are: {', '.join(_MAS_QUANTITY_PROPS_MAPPING.keys())}. "
+            f"Sequence should be a 3 or 6 digit number."
+        )
     quantity, sequence = matches.groups()
     return quantity.lower(), int(sequence)

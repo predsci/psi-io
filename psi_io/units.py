@@ -169,7 +169,7 @@ __all__ = [
     "MAS_heat",
     "POT3D_b",
     "PSI_rsun",
-    "PSI_angle"
+    "PSI_angle",
 ]
 
 import astropy.units as u
@@ -674,6 +674,7 @@ which matches the solar sidereal rotation rate (period ≈ 25.4 days).
 # Helium abundance corrections
 # =============================================================================
 
+
 def get_helium_fractions(he_frac: float) -> dict[str, float]:
     """Compute fractional abundance multipliers for a hydrogen–helium plasma.
 
@@ -770,11 +771,11 @@ def get_helium_fractions(he_frac: float) -> dict[str, float]:
     he_p_p = (1 + he_frac) / (1 + 2 * he_frac)
 
     return {
-        'he_rho': he_rho,
-        'he_p': he_p,
-        'he_np': he_np,
-        'he_p_e': he_p_e,
-        'he_p_p': he_p_p,
+        "he_rho": he_rho,
+        "he_p": he_p,
+        "he_np": he_np,
+        "he_p_e": he_p_e,
+        "he_p_p": he_p_p,
     }
 
 
@@ -909,4 +910,6 @@ convert them to degrees where needed.
 """
 
 
-u.add_enabled_units([MAS_b, MAS_v, MAS_j, MAS_t, MAS_n, MAS_p, MAS_heat, POT3D_b, PSI_rsun, PSI_angle])
+u.add_enabled_units(
+    [MAS_b, MAS_v, MAS_j, MAS_t, MAS_n, MAS_p, MAS_heat, POT3D_b, PSI_rsun, PSI_angle]
+)

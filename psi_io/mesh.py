@@ -122,10 +122,9 @@ from typing import Callable, Sequence, Any, Union, Literal, Generator, Optional,
 import numpy as np
 
 
-_MESH_CODE_REVERSE_MAPPING = MappingProxyType({
-    '1': 1, 'h': 1, 'half': 1, 'true': 1,
-    '0': 0, 'm': 0, 'main': 0, 'false': 0
-})
+_MESH_CODE_REVERSE_MAPPING = MappingProxyType(
+    {"1": 1, "h": 1, "half": 1, "true": 1, "0": 0, "m": 0, "main": 0, "false": 0}
+)
 """String-token to integer (0/1) lookup used to validate per-axis sequence mesh codes.
 
 Each key is a recognized string representation of a single-axis stagger token.
@@ -155,7 +154,7 @@ True
 """
 
 
-MeshCodeType = Union[bool, int, Literal['main', 'half'], Sequence[Any]]
+MeshCodeType = Union[bool, int, Literal["main", "half"], Sequence[Any]]
 r"""Type alias for mesh stagger specifications accepted by :func:`remesh_array`.
 
 A mesh stagger may be expressed in any of three equivalent forms:
@@ -181,7 +180,7 @@ All three forms below encode the same 3-D stagger (half only along :math:`r`):
 'HALF, MAIN, MAIN'
 """
 
-MeshLike = Union['Mesh', MeshCodeType]
+MeshLike = Union["Mesh", MeshCodeType]
 r"""Type alias for any accepted mesh specification, including an existing :class:`Mesh`.
 
 This is a superset of :data:`MeshCodeType`; it additionally accepts a :class:`Mesh` 
@@ -202,7 +201,7 @@ True
 'HALF, HALF'
 """
 
-ArrayOrdering = Literal['F', 'C']
+ArrayOrdering = Literal["F", "C"]
 r"""Type alias for the memory-order convention accepted by :func:`remesh_array`.
 
 Controls how the bits of a :data:`MeshCodeType` integer map to numpy array axes.
@@ -270,8 +269,9 @@ def _coerce_mesh_target(method: Callable) -> Callable:
     >>> m.remesh(None)           # None is replaced by self → no-op
     (False, False, False)
     """
+
     @functools.wraps(method)
-    def wrapper(self: 'Mesh', target: Any, *args: Any, **kwargs: Any) -> Any:
+    def wrapper(self: "Mesh", target: Any, *args: Any, **kwargs: Any) -> Any:
         if isinstance(target, Mesh):
             if self.ndim != target.ndim:
                 raise ValueError(f"ndim mismatch: {self.ndim} vs {target.ndim}.")
@@ -280,6 +280,7 @@ def _coerce_mesh_target(method: Callable) -> Callable:
         else:
             target = Mesh.parse(target, ndim=self.ndim)
         return method(self, target, *args, **kwargs)
+
     return wrapper
 
 
@@ -494,7 +495,9 @@ class Mesh:
         """
         if isinstance(other, Mesh):
             if self.ndim != other.ndim:
-                raise ValueError(f"Cannot compare MeshCodes with different ndim: {self.ndim} vs {other.ndim}.")
+                raise ValueError(
+                    f"Cannot compare MeshCodes with different ndim: {self.ndim} vs {other.ndim}."
+                )
             return self.code < other.code
         if isinstance(other, int):
             return self.code < other
@@ -610,9 +613,8 @@ class Mesh:
         >>> str(Mesh.parse('main', ndim=2))
         'MAIN, MAIN'
         """
-        return ', '.join(
-            'HALF' if (self.code >> (self.ndim - 1 - i)) & 1 else 'MAIN'
-            for i in range(self.ndim)
+        return ", ".join(
+            "HALF" if (self.code >> (self.ndim - 1 - i)) & 1 else "MAIN" for i in range(self.ndim)
         )
 
     def __rshift__(self, other: Optional[MeshLike]) -> tuple[bool]:
@@ -735,10 +737,10 @@ class Mesh:
     @classmethod
     def _(cls, mesh_code, ndim: Optional[int] = None):
         token = mesh_code.lower()
-        if token in ('main', 'half'):
+        if token in ("main", "half"):
             if ndim is None:
                 raise ValueError("ndim is required for 'main'/'half' shorthands.")
-            return cls(0 if token == 'main' else (1 << ndim) - 1, ndim)
+            return cls(0 if token == "main" else (1 << ndim) - 1, ndim)
         seq = list(mesh_code)
         return cls.parse(seq, ndim)
 
@@ -801,13 +803,13 @@ class Mesh:
         """
         mask = (1 << self.ndim) - 1
         if strict and (~self.code & mask) & target.code:
-            raise ValueError(f"Cannot remesh from {self} to {target}: main → half transitions are not supported.")
+            raise ValueError(
+                f"Cannot remesh from {self} to {target}: main → half transitions are not supported."
+            )
         return tuple(Mesh(self.code & (~target.code & mask), self.ndim))
 
 
-def _average_adjacent(arr: np.ndarray,
-                      axis: int
-                      ) -> np.ndarray:
+def _average_adjacent(arr: np.ndarray, axis: int) -> np.ndarray:
     """Return the mean of adjacent element pairs along *axis*, reducing its size by one.
 
     Computes ``0.5 * (arr[..., :-1, ...] + arr[..., 1:, ...])`` where the
@@ -847,8 +849,10 @@ def _average_adjacent(arr: np.ndarray,
     (2, 2)
     """
     if arr.shape[axis] < 2:
-        raise ValueError(f"Cannot remesh axis {axis} with size {arr.shape[axis]}."
-                         f" Need at least 2 elements to average adjacent pairs.")
+        raise ValueError(
+            f"Cannot remesh axis {axis} with size {arr.shape[axis]}."
+            f" Need at least 2 elements to average adjacent pairs."
+        )
     slc_lo = [slice(None)] * arr.ndim
     slc_hi = [slice(None)] * arr.ndim
     slc_lo[axis] = slice(None, -1)
@@ -856,9 +860,9 @@ def _average_adjacent(arr: np.ndarray,
     return 0.5 * (arr[tuple(slc_lo)] + arr[tuple(slc_hi)])
 
 
-def _remesh_array(data: np.ndarray,
-                  remesh: Iterable[bool] | bool,
-                  order: ArrayOrdering = 'F') -> np.ndarray:
+def _remesh_array(
+    data: np.ndarray, remesh: Iterable[bool] | bool, order: ArrayOrdering = "F"
+) -> np.ndarray:
     """Apply adjacent-element averaging on each axis where *remesh* is ``True``.
 
     Iterates over axes in numpy index order (0, 1, 2, …) and calls
@@ -900,7 +904,7 @@ def _remesh_array(data: np.ndarray,
     """
     if isinstance(remesh, bool):
         remesh = [remesh] * data.ndim
-    if order == 'F':
+    if order == "F":
         remesh = reversed(remesh)
     for i, shift in enumerate(remesh):
         if shift:
@@ -908,10 +912,12 @@ def _remesh_array(data: np.ndarray,
     return data
 
 
-def remesh_array(data: np.ndarray,
-                 imesh: MeshCodeType,
-                 omesh: Optional[MeshCodeType] = None,
-                 order: ArrayOrdering = 'F') -> np.ndarray:
+def remesh_array(
+    data: np.ndarray,
+    imesh: MeshCodeType,
+    omesh: Optional[MeshCodeType] = None,
+    order: ArrayOrdering = "F",
+) -> np.ndarray:
     r"""Shift an array from one mesh stagger to another.
 
     Compares the source mesh *imesh* against the target mesh *omesh* axis by axis
