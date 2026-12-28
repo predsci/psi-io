@@ -117,7 +117,8 @@ import numbers
 from collections.abc import Sequence as ABCSequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Callable, Sequence, Any, Union, Literal, Generator, Optional, Iterable
+from typing import Any, Union, Literal
+from collections.abc import Callable, Sequence, Generator, Iterable
 
 import numpy as np
 
@@ -154,7 +155,7 @@ True
 """
 
 
-MeshCodeType = Union[bool, int, Literal["main", "half"], Sequence[Any]]
+MeshCodeType = bool | int | Literal["main", "half"] | Sequence[Any]
 r"""Type alias for mesh stagger specifications accepted by :func:`remesh_array`.
 
 A mesh stagger may be expressed in any of three equivalent forms:
@@ -271,7 +272,7 @@ def _coerce_mesh_target(method: Callable) -> Callable:
     """
 
     @functools.wraps(method)
-    def wrapper(self: "Mesh", target: Any, *args: Any, **kwargs: Any) -> Any:
+    def wrapper(self: Mesh, target: Any, *args: Any, **kwargs: Any) -> Any:
         if isinstance(target, Mesh):
             if self.ndim != target.ndim:
                 raise ValueError(f"ndim mismatch: {self.ndim} vs {target.ndim}.")
@@ -617,7 +618,7 @@ class Mesh:
             "HALF" if (self.code >> (self.ndim - 1 - i)) & 1 else "MAIN" for i in range(self.ndim)
         )
 
-    def __rshift__(self, other: Optional[MeshLike]) -> tuple[bool]:
+    def __rshift__(self, other: MeshLike | None) -> tuple[bool]:
         """Return remesh flags for the transition ``self`` → ``other``.
 
         Syntactic sugar for :meth:`remesh`.  Each ``True`` in the result
@@ -735,7 +736,7 @@ class Mesh:
 
     @parse.register(str)
     @classmethod
-    def _(cls, mesh_code, ndim: Optional[int] = None):
+    def _(cls, mesh_code, ndim: int | None = None):
         token = mesh_code.lower()
         if token in ("main", "half"):
             if ndim is None:
@@ -746,7 +747,7 @@ class Mesh:
 
     @parse.register(ABCSequence)
     @classmethod
-    def _(cls, mesh_code, ndim: Optional[int] = None):
+    def _(cls, mesh_code, ndim: int | None = None):
         if ndim is not None and ndim != len(mesh_code):
             raise ValueError(f"ndim={ndim} conflicts with sequence length {len(mesh_code)}.")
         code = 0
@@ -758,7 +759,7 @@ class Mesh:
         return cls(code, ndim or len(mesh_code))
 
     @_coerce_mesh_target
-    def remesh(self, target: Optional[MeshLike], strict: bool = True) -> tuple[bool]:
+    def remesh(self, target: MeshLike | None, strict: bool = True) -> tuple[bool]:
         """Return per-axis flags indicating which axes require averaging.
 
         An axis needs remeshing when the source is on the half mesh (``1``) and
@@ -915,7 +916,7 @@ def _remesh_array(
 def remesh_array(
     data: np.ndarray,
     imesh: MeshCodeType,
-    omesh: Optional[MeshCodeType] = None,
+    omesh: MeshCodeType | None = None,
     order: ArrayOrdering = "F",
 ) -> np.ndarray:
     r"""Shift an array from one mesh stagger to another.

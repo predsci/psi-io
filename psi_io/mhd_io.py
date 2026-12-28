@@ -68,7 +68,8 @@ from functools import partial
 from itertools import repeat, chain
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Optional, Literal, ClassVar, Mapping
+from typing import TYPE_CHECKING, Literal, ClassVar
+from collections.abc import Mapping
 import numpy as np
 import h5py as h5
 import astropy.units as u
@@ -254,7 +255,7 @@ unit : str
     String representation of the coordinate unit.
 """
 
-CacheType = Optional[Literal["lazy", "eager"]]
+CacheType = Literal["lazy", "eager"] | None
 """Type alias for the three valid cache modes.
 
 ``'lazy'``
@@ -320,8 +321,8 @@ def _interpolate_dim(
 
 def _slice_array(
     data: QuantityLike,
-    scales: Sequence[Optional[QuantityLike]],
-    values: Sequence[Optional[QuantityLike]],
+    scales: Sequence[QuantityLike | None],
+    values: Sequence[QuantityLike | None],
     order: ArrayOrdering = "F",
 ) -> QuantityLike:
     """Interpolate *data* to physical coordinate values along each non-``None`` axis.
@@ -569,7 +570,7 @@ def _parse_vslice_args(*args, scales: tuple[int, ...], remesh: tuple[bool, ...])
         yield arg, slice(start, stop)
 
 
-def _apply_units(data: u.Quantity, unit: Optional[UnitLike]) -> u.Quantity:
+def _apply_units(data: u.Quantity, unit: UnitLike | None) -> u.Quantity:
     """Apply a unit conversion to *data*, returning a :class:`~u.Quantity`.
 
     Parameters
@@ -1092,9 +1093,9 @@ class _HdfArray(ABC):
     def read(
         self,
         *args: None | int | tuple[int | None, ...] | slice,
-        unit: Optional[str | UnitLike] = None,
-        mesh: Optional[MeshLike] = None,
-        order: Optional[ArrayOrdering] = None,
+        unit: str | UnitLike | None = None,
+        mesh: MeshLike | None = None,
+        order: ArrayOrdering | None = None,
         scales: bool = False,
     ) -> u.Quantity | tuple[u.Quantity, ...]:
         """Read data by index with optional unit conversion.
@@ -1254,7 +1255,7 @@ class _HdfScale(_HdfArray, ABC):
     H5Scale : HDF5 concrete implementation.
     """
 
-    def __init__(self, parent: "_HdfData", dataset_id: Optional[str], **kwargs):
+    def __init__(self, parent: _HdfData, dataset_id: str | None, **kwargs):
         """Initialize a scale reader from the parent data reader.
 
         Parameters
@@ -1362,7 +1363,7 @@ class _HdfData(_HdfArray, ABC):
     PsiData : Public factory function.
     """
 
-    def __init__(self, ifile: PathLike, dataset_id: Optional[str] = None, **kwargs):
+    def __init__(self, ifile: PathLike, dataset_id: str | None = None, **kwargs):
         """Open an HDF file and initialize the reader with resolved metadata.
 
         Parameters
@@ -1551,7 +1552,7 @@ class _HdfData(_HdfArray, ABC):
     def _set_metadata(
         self,
         *,
-        model: Optional[ModelType | str],
+        model: ModelType | str | None,
         name: str,
         mesh: MeshLike,
         scalar: bool,
@@ -1580,9 +1581,9 @@ class _HdfData(_HdfArray, ABC):
     def read(
         self,
         *args: None | int | tuple[int | None, ...] | slice,
-        unit: Optional[str | UnitLike] = None,
-        mesh: Optional[MeshLike] = None,
-        order: Optional[ArrayOrdering] = None,
+        unit: str | UnitLike | None = None,
+        mesh: MeshLike | None = None,
+        order: ArrayOrdering | None = None,
         scales: bool = True,
     ) -> u.Quantity | tuple[u.Quantity, ...]:
         """Read data by index with optional unit conversion and coordinate scales.
@@ -1661,7 +1662,7 @@ class _HdfData(_HdfArray, ABC):
             )
             raise ValueError(msg)
 
-    def interp(self, data, unit: Optional[str | UnitLike] = None, **kwargs) -> u.Quantity:
+    def interp(self, data, unit: str | UnitLike | None = None, **kwargs) -> u.Quantity:
         """Interpolate the dataset at arbitrary spatial positions.
 
         Builds or reuses a :class:`~scipy.interpolate.RegularGridInterpolator`
@@ -1749,9 +1750,9 @@ class _HdfData(_HdfArray, ABC):
     def vslice(
         self,
         *args,
-        unit: Optional[str | UnitLike] = None,
-        mesh: Optional[MeshCodeType] = None,
-        order: Optional[ArrayOrdering] = None,
+        unit: str | UnitLike | None = None,
+        mesh: MeshCodeType | None = None,
+        order: ArrayOrdering | None = None,
         scales: bool = True,
         bounds_error: bool = True,
     ) -> u.Quantity | tuple[u.Quantity, ...]:

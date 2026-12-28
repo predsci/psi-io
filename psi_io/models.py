@@ -378,7 +378,8 @@ import re
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from types import MappingProxyType
-from typing import Literal, Optional, Callable
+from typing import Literal
+from collections.abc import Callable
 
 import astropy.units as u
 
@@ -1108,7 +1109,7 @@ _SUFFIX_PATTERN = re.compile(
 )
 
 
-def extract_quantity_from_filepath(ifile: Path, default: Optional[str] = None) -> str | None:
+def extract_quantity_from_filepath(ifile: Path, default: str | None = None) -> str | None:
     """Extract the MAS/POT3D quantity name from a filename stem.
 
     First looks for a recognized quantity token immediately followed by a 3- or
@@ -1154,7 +1155,7 @@ def extract_quantity_from_filepath(ifile: Path, default: Optional[str] = None) -
     return match.group(1).lower() if match else default
 
 
-def extract_sequence_from_filepath(ifile: Path, default: Optional[int] = None) -> int | None:
+def extract_sequence_from_filepath(ifile: Path, default: int | None = None) -> int | None:
     """Extract the sequence number from a filename stem.
 
     First looks for a trailing ``<quantity><sequence>`` suffix (a recognized

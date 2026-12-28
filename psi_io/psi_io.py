@@ -84,7 +84,8 @@ import warnings
 from collections import namedtuple
 from pathlib import Path
 from types import MappingProxyType
-from typing import Optional, Literal, Tuple, Sequence, List, Dict, Union, Callable, Any, Mapping
+from typing import Literal, Any
+from collections.abc import Sequence, Callable, Mapping
 
 import numpy as np
 import h5py as h5
@@ -253,7 +254,7 @@ HdfDataMeta = namedtuple("HdfDataMeta", ["name", "type", "shape", "attr", "scale
         If the dataset has no scales, this list will be empty.
 """
 
-PathLike = Union[Path, str]
+PathLike = Path | str
 """Type alias for file paths, accepting either :class:`pathlib.Path` or str"""
 
 
@@ -362,7 +363,7 @@ def _dispatch_by_ext(
 # -----------------------------------------------------------------------------
 
 
-def rdhdf_1d(hdf_filename: PathLike) -> Tuple[np.ndarray, np.ndarray]:
+def rdhdf_1d(hdf_filename: PathLike) -> tuple[np.ndarray, np.ndarray]:
     """Read a 1D PSI-style HDF5 or HDF4 file.
 
     Parameters
@@ -393,7 +394,7 @@ def rdhdf_1d(hdf_filename: PathLike) -> Tuple[np.ndarray, np.ndarray]:
     return _rdhdf_nd(hdf_filename, dimensionality=1)
 
 
-def rdhdf_2d(hdf_filename: PathLike) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+def rdhdf_2d(hdf_filename: PathLike) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Read a 2D PSI-style HDF5 or HDF4 file.
 
     The data in the HDF file is assumed to be ordered X, Y in Fortran order.
@@ -437,7 +438,7 @@ def rdhdf_2d(hdf_filename: PathLike) -> Tuple[np.ndarray, np.ndarray, np.ndarray
     return _rdhdf_nd(hdf_filename, dimensionality=2)
 
 
-def rdhdf_3d(hdf_filename: PathLike) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def rdhdf_3d(hdf_filename: PathLike) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Read a 3D PSI-style HDF5 or HDF4 file.
 
     The data in the HDF file is assumed to be ordered X, Y, Z in Fortran order.
@@ -733,7 +734,7 @@ def get_scales_1d(filename: PathLike) -> tuple[np.ndarray]:
     return _dispatch_by_ext(filename, _get_scales_nd_h4, _get_scales_nd_h5, dimensionality=1)
 
 
-def get_scales_2d(filename: PathLike) -> Tuple[np.ndarray, np.ndarray]:
+def get_scales_2d(filename: PathLike) -> tuple[np.ndarray, np.ndarray]:
     """Return the coordinate scales of a 2D PSI-style HDF5 or HDF4 dataset.
 
     Does not load the data array, so this is efficient for large files.
@@ -763,7 +764,7 @@ def get_scales_2d(filename: PathLike) -> Tuple[np.ndarray, np.ndarray]:
     return _dispatch_by_ext(filename, _get_scales_nd_h4, _get_scales_nd_h5, dimensionality=2)
 
 
-def get_scales_3d(filename: PathLike) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+def get_scales_3d(filename: PathLike) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return the coordinate scales of a 3D PSI-style HDF5 or HDF4 dataset.
 
     Does not load the data array, so this is efficient for large files.
@@ -800,7 +801,7 @@ def get_scales_3d(filename: PathLike) -> Tuple[np.ndarray, np.ndarray, np.ndarra
 # -----------------------------------------------------------------------------
 
 
-def read_hdf_meta(ifile: PathLike, /, dataset_id: Optional[str] = None) -> List[HdfDataMeta]:
+def read_hdf_meta(ifile: PathLike, /, dataset_id: str | None = None) -> list[HdfDataMeta]:
     """
     Read metadata from an HDF4 (.hdf) or HDF5 (.h5) file.
 
@@ -879,7 +880,7 @@ def read_hdf_meta(ifile: PathLike, /, dataset_id: Optional[str] = None) -> List[
     return _dispatch_by_ext(ifile, _read_h4_meta, _read_h5_meta, dataset_id=dataset_id)
 
 
-def read_rtp_meta(ifile: PathLike, /) -> Dict:
+def read_rtp_meta(ifile: PathLike, /) -> dict:
     """
     Read the scale metadata for PSI's 3D cubes.
 
@@ -925,9 +926,9 @@ def read_rtp_meta(ifile: PathLike, /) -> Dict:
 def read_hdf_data(
     ifile: PathLike,
     /,
-    dataset_id: Optional[str] = None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Tuple[np.ndarray]:
+) -> tuple[np.ndarray]:
     """
     Read data from an HDF4 (.hdf) or HDF5 (.h5) file.
 
@@ -984,10 +985,10 @@ def read_hdf_data(
 def read_hdf_by_index(
     ifile: PathLike,
     /,
-    *xi: Union[int, Tuple[Union[int, None], Union[int, None]], None],
-    dataset_id: Optional[str] = None,
+    *xi: int | tuple[int | None, int | None] | None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray]]:
+) -> np.ndarray | tuple[np.ndarray]:
     r"""
     Read data from an HDF4 (.hdf) or HDF5 (.h5) file by index.
 
@@ -1089,10 +1090,10 @@ def read_hdf_by_index(
 def read_hdf_by_value(
     ifile: PathLike,
     /,
-    *xi: Union[float, Tuple[float, float], None],
-    dataset_id: Optional[str] = None,
+    *xi: float | tuple[float, float] | None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray]]:
+) -> np.ndarray | tuple[np.ndarray]:
     """
     Read data from an HDF4 (.hdf) or HDF5 (.h5) file by value.
 
@@ -1206,10 +1207,10 @@ def read_hdf_by_value(
 def read_hdf_by_ivalue(
     ifile: PathLike,
     /,
-    *xi: Union[float, Tuple[float, float], None],
-    dataset_id: Optional[str] = None,
+    *xi: float | tuple[float, float] | None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray]]:
+) -> np.ndarray | tuple[np.ndarray]:
     r"""
     Read data from an HDF4 (.hdf) or HDF5 (.h5) file by subindex value.
 
@@ -1307,8 +1308,8 @@ def write_hdf_data(
     ifile: PathLike,
     /,
     data: np.ndarray,
-    *scales: Sequence[Union[np.ndarray, None]],
-    dataset_id: Optional[str] = None,
+    *scales: Sequence[np.ndarray | None],
+    dataset_id: str | None = None,
     sync_dtype: bool = False,
     strict: bool = True,
     **kwargs,
@@ -1485,7 +1486,7 @@ def write_hdf_data(
 
 
 def write_hdf_meta(
-    ifile: PathLike, /, meta: Optional[Mapping[str, Mapping[str, Any]]] = None, **kwargs
+    ifile: PathLike, /, meta: Mapping[str, Mapping[str, Any]] | None = None, **kwargs
 ) -> Path:
     """
     Add or update attributes on an existing HDF4 (.hdf) or HDF5 (.h5) file.
@@ -1550,7 +1551,7 @@ def write_hdf_meta(
     return _dispatch_by_ext(ifile, _write_h4_meta, _write_h5_meta, meta, **kwargs)
 
 
-def convert(ifile: PathLike, ofile: Optional[PathLike] = None, strict: bool = True) -> Path:
+def convert(ifile: PathLike, ofile: PathLike | None = None, strict: bool = True) -> Path:
     """
     Convert an HDF file between HDF4 (.hdf) and HDF5 (.h5) formats.
 
@@ -1634,7 +1635,7 @@ def convert(ifile: PathLike, ofile: Optional[PathLike] = None, strict: bool = Tr
     return ofile
 
 
-def convert_psih4_to_psih5(ifile: PathLike, ofile: Optional[PathLike] = None) -> Path:
+def convert_psih4_to_psih5(ifile: PathLike, ofile: PathLike | None = None) -> Path:
     """
     Convert a PSI-convention HDF4 file to an HDF5 file.
 
@@ -1855,8 +1856,8 @@ def sp_interpolate_slice_from_hdf(*xi, **kwargs):
 def np_interpolate_slice_from_hdf(
     ifile: PathLike,
     /,
-    *xi: Union[float, Tuple[float, float], None],
-    dataset_id: Optional[str] = None,
+    *xi: float | tuple[float, float] | None,
+    dataset_id: str | None = None,
     by_index: bool = False,
     bounds_error: bool = True,
 ):
@@ -2092,7 +2093,7 @@ def interpolate_point_from_2d_slice(xi, yi, scalex, scaley, values):
     return _np_bilinear_interpolation([xi, yi], [scalex[sx_], scaley[sy_]], values[(sx_, sy_)])
 
 
-def _rdhdf_nd(hdf_filename: str, dimensionality: int) -> Tuple[np.ndarray, ...]:
+def _rdhdf_nd(hdf_filename: str, dimensionality: int) -> tuple[np.ndarray, ...]:
     """Read an n-dimensional PSI-style HDF file; shared implementation for `rdhdf_1d/2d/3d`.
 
     Parameters
@@ -2131,7 +2132,7 @@ def _rdhdf_nd(hdf_filename: str, dimensionality: int) -> Tuple[np.ndarray, ...]:
 def _wrhdf_nd(
     hdf_filename: str,
     data: np.ndarray,
-    *scales: Sequence[Union[np.ndarray, None]],
+    *scales: Sequence[np.ndarray | None],
     dimensionality: int,
     sync_dtype: bool = True,
     **kwargs,
@@ -2181,10 +2182,10 @@ def _wrhdf_nd(
 
 
 def _get_scales_nd_h5(
-    ifile: Union[Path, str],
+    ifile: Path | str,
     /,
     dimensionality: int,
-    dataset_id: Optional[str] = None,
+    dataset_id: str | None = None,
 ):
     """HDF5 (.h5) version of :func:`get_scales_1d` / :func:`get_scales_2d` / :func:`get_scales_3d`.
 
@@ -2234,10 +2235,10 @@ def _get_scales_nd_h5(
 
 
 def _get_scales_nd_h4(
-    ifile: Union[Path, str],
+    ifile: Path | str,
     /,
     dimensionality: int,
-    dataset_id: Optional[str] = None,
+    dataset_id: str | None = None,
 ):
     """HDF4 (.hdf) version of :func:`get_scales_1d` / :func:`get_scales_2d` / :func:`get_scales_3d`.
 
@@ -2287,7 +2288,7 @@ def _get_scales_nd_h4(
     return tuple(scales)
 
 
-def _read_h5_meta(ifile: PathLike, /, dataset_id: Optional[str] = None):
+def _read_h5_meta(ifile: PathLike, /, dataset_id: str | None = None):
     """HDF5 (.h5) version of :func:`read_hdf_meta`.
 
     Examples
@@ -2339,7 +2340,7 @@ def _read_h5_meta(ifile: PathLike, /, dataset_id: Optional[str] = None):
         ]
 
 
-def _read_h4_meta(ifile: PathLike, /, dataset_id: Optional[str] = None):
+def _read_h4_meta(ifile: PathLike, /, dataset_id: str | None = None):
     """HDF4 (.hdf) version of :func:`read_hdf_meta`.
 
     Examples
@@ -2394,7 +2395,7 @@ def _read_h4_meta(ifile: PathLike, /, dataset_id: Optional[str] = None):
     ]
 
 
-def _read_h5_rtp(ifile: Union[Path, str], /):
+def _read_h5_rtp(ifile: Path | str, /):
     """HDF5 (.h5) version of :func:`read_rtp_meta`.
 
     Examples
@@ -2409,7 +2410,7 @@ def _read_h5_rtp(ifile: Union[Path, str], /):
         return {k: (hdf[v].size, hdf[v][0], hdf[v][-1]) for k, v in zip("rtp", PSI_SCALE_ID["h5"])}
 
 
-def _read_h4_rtp(ifile: Union[Path, str], /):
+def _read_h4_rtp(ifile: Path | str, /):
     """HDF4 (.hdf) version of :func:`read_rtp_meta`.
 
     Examples
@@ -2430,9 +2431,9 @@ def _read_h4_rtp(ifile: Union[Path, str], /):
 def _read_h5_data(
     ifile: PathLike,
     /,
-    dataset_id: Optional[str] = None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray]]:
+) -> np.ndarray | tuple[np.ndarray]:
     """HDF5 (.h5) version of :func:`read_hdf_data`.
 
     Examples
@@ -2461,9 +2462,9 @@ def _read_h5_data(
 def _read_h4_data(
     ifile: PathLike,
     /,
-    dataset_id: Optional[str] = None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray]]:
+) -> np.ndarray | tuple[np.ndarray]:
     """HDF4 (.hdf) version of :func:`read_hdf_data`.
 
     Examples
@@ -2489,10 +2490,10 @@ def _read_h4_data(
 def _read_h5_by_index(
     ifile: PathLike,
     /,
-    *xi: Union[int, Tuple[Union[int, None], Union[int, None]], None],
-    dataset_id: Optional[str] = None,
+    *xi: int | tuple[int | None, int | None] | None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray]]:
+) -> np.ndarray | tuple[np.ndarray]:
     """HDF5 (.h5) version of :func:`read_hdf_by_index`.
 
     Examples
@@ -2521,10 +2522,10 @@ def _read_h5_by_index(
 def _read_h4_by_index(
     ifile: PathLike,
     /,
-    *xi: Union[int, Tuple[Union[int, None], Union[int, None]], None],
-    dataset_id: Optional[str] = None,
+    *xi: int | tuple[int | None, int | None] | None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray]]:
+) -> np.ndarray | tuple[np.ndarray]:
     """HDF4 (.hdf) version of :func:`read_hdf_by_index`.
 
     Examples
@@ -2558,10 +2559,10 @@ def _read_h4_by_index(
 def _read_h5_by_value(
     ifile: PathLike,
     /,
-    *xi: Union[float, Tuple[float, float], None],
-    dataset_id: Optional[str] = None,
+    *xi: float | tuple[float, float] | None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray]]:
+) -> np.ndarray | tuple[np.ndarray]:
     """HDF5 (.h5) version of :func:`read_hdf_by_value`.
 
     Examples
@@ -2598,10 +2599,10 @@ def _read_h5_by_value(
 def _read_h4_by_value(
     ifile: PathLike,
     /,
-    *xi: Union[float, Tuple[float, float], None],
-    dataset_id: Optional[str] = None,
+    *xi: float | tuple[float, float] | None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray]]:
+) -> np.ndarray | tuple[np.ndarray]:
     """HDF4 (.hdf) version of :func:`read_hdf_by_value`.
 
     Examples
@@ -2640,10 +2641,10 @@ def _read_h4_by_value(
 def _read_h5_by_ivalue(
     ifile: PathLike,
     /,
-    *xi: Union[float, Tuple[float, float], None],
-    dataset_id: Optional[str] = None,
+    *xi: float | tuple[float, float] | None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray]]:
+) -> np.ndarray | tuple[np.ndarray]:
     """HDF5 (.h5) version of :func:`read_hdf_by_ivalue`.
 
     Examples
@@ -2672,10 +2673,10 @@ def _read_h5_by_ivalue(
 def _read_h4_by_ivalue(
     ifile: PathLike,
     /,
-    *xi: Union[float, Tuple[float, float], None],
-    dataset_id: Optional[str] = None,
+    *xi: float | tuple[float, float] | None,
+    dataset_id: str | None = None,
     return_scales: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray]]:
+) -> np.ndarray | tuple[np.ndarray]:
     """HDF4 (.hdf) version of :func:`read_hdf_by_ivalue`.
 
     Examples
@@ -2702,7 +2703,7 @@ def _read_h4_by_ivalue(
     return dataset
 
 
-def _h4_attribute(value: Any) -> Tuple[int, Any]:
+def _h4_attribute(value: Any) -> tuple[int, Any]:
     """Resolve an attribute value to the ``(SDC type, value)`` pair pyhdf needs.
 
     Parameters
@@ -2732,7 +2733,7 @@ def _write_h4_data(
     /,
     data: np.ndarray,
     *scales: Sequence[np.ndarray],
-    dataset_id: Optional[str] = None,
+    dataset_id: str | None = None,
     sync_dtype: bool = False,
     strict: bool = True,
     mode: Literal["w", "a"] = "w",
@@ -2802,7 +2803,7 @@ def _write_h5_data(
     /,
     data: np.ndarray,
     *scales: Sequence[np.ndarray],
-    dataset_id: Optional[str] = None,
+    dataset_id: str | None = None,
     sync_dtype: bool = False,
     strict: bool = True,
     mode: Literal["w", "a"] = "w",
@@ -2868,7 +2869,7 @@ def _write_h5_data(
 
 
 def _write_h4_meta(
-    ifile: PathLike, /, meta: Optional[Mapping[str, Mapping[str, Any]]] = None, **kwargs
+    ifile: PathLike, /, meta: Mapping[str, Mapping[str, Any]] | None = None, **kwargs
 ) -> Path:
     """HDF4 (.hdf) version of :func:`write_hdf_meta`."""
     file_attrs = [(k, *_h4_attribute(v)) for k, v in kwargs.items()]
@@ -2895,7 +2896,7 @@ def _write_h4_meta(
 
 
 def _write_h5_meta(
-    ifile: PathLike, /, meta: Optional[Mapping[str, Mapping[str, Any]]] = None, **kwargs
+    ifile: PathLike, /, meta: Mapping[str, Mapping[str, Any]] | None = None, **kwargs
 ) -> Path:
     """HDF5 (.h5) version of :func:`write_hdf_meta`."""
     metadata = dict(meta or {})
@@ -3057,8 +3058,8 @@ def _np_trilinear_interpolation(xi, scales, values):
 
 
 def _check_index_ranges(
-    arr_size: int, i0: Union[int, np.integer], i1: Union[int, np.integer]
-) -> Tuple[int, int]:
+    arr_size: int, i0: int | np.integer, i1: int | np.integer
+) -> tuple[int, int]:
     """
     Adjust index ranges to ensure they cover at least two indices.
 
@@ -3100,7 +3101,7 @@ def _check_index_ranges(
         return i0 - 1, i1 + 1
 
 
-def _cast_shape_tuple(input: Union[int, Sequence[int]]) -> tuple[int, ...]:
+def _cast_shape_tuple(input: int | Sequence[int]) -> tuple[int, ...]:
     """
     Cast an input to a tuple of integers.
 
@@ -3135,9 +3136,7 @@ def _cast_shape_tuple(input: Union[int, Sequence[int]]) -> tuple[int, ...]:
         raise TypeError("Input must be an integer or an iterable of integers.")
 
 
-def _parse_index_inputs(
-    input: Union[int, slice, Sequence[Union[int, None]], None], dimsize: int
-) -> slice:
+def _parse_index_inputs(input: int | slice | Sequence[int | None] | None, dimsize: int) -> slice:
     """
     Parse various slice input formats into a standard slice object.
 
@@ -3198,7 +3197,7 @@ def _parse_index_inputs(
         raise TypeError("Unsupported input type for slicing.")
 
 
-def _parse_value_inputs(scale: Optional[np.ndarray], value, scale_exists: bool = True) -> slice:
+def _parse_value_inputs(scale: np.ndarray | None, value, scale_exists: bool = True) -> slice:
     """Parse a scale value or value range into a slice over a dimension's coordinate array.
 
     Parameters
@@ -3258,7 +3257,7 @@ def _parse_value_inputs(scale: Optional[np.ndarray], value, scale_exists: bool =
 
 
 def _parse_ivalue_inputs(
-    dimsize: int, input: Union[numbers.Real, Sequence[Union[numbers.Real, None]], None]
+    dimsize: int, input: numbers.Real | Sequence[numbers.Real | None] | None
 ) -> slice:
     """
     Parse a sub-index value or range into a slice over a dimension of a given size.
