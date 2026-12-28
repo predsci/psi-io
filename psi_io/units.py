@@ -157,24 +157,23 @@ from __future__ import annotations
 
 __all__ = [
     "FAVORED_UNITS",
+    "MAS_b",
+    "MAS_heat",
+    "MAS_j",
+    "MAS_n",
+    "MAS_p",
+    "MAS_t",
+    "MAS_v",
+    "POT3D_b",
+    "PSI_angle",
+    "PSI_rsun",
     "compose_mas_units",
     "decompose_mas_units",
     "get_helium_fractions",
-    "MAS_b",
-    "MAS_v",
-    "MAS_j",
-    "MAS_t",
-    "MAS_n",
-    "MAS_p",
-    "MAS_heat",
-    "POT3D_b",
-    "PSI_rsun",
-    "PSI_angle",
 ]
 
 import astropy.units as u
 import numpy as np
-
 
 FAVORED_UNITS = (u.erg, u.cm, u.s, u.K, u.Gauss, u.g, u.rad)
 """Tuple of CGS units preferred when composing or decomposing MAS quantities.
@@ -911,5 +910,5 @@ convert them to degrees where needed.
 
 
 u.add_enabled_units(
-    [MAS_b, MAS_v, MAS_j, MAS_t, MAS_n, MAS_p, MAS_heat, POT3D_b, PSI_rsun, PSI_angle]
+    [MAS_b, MAS_v, MAS_j, MAS_t, MAS_n, MAS_p, MAS_heat, POT3D_b, PSI_rsun, PSI_angle],
 )

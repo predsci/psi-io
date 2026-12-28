@@ -14,21 +14,23 @@ package (:mod:`psi_data`) and its `documentation
 """
 
 # from . import psi_io as _psi_io
-from .psi_io import *
+from __future__ import annotations
+
 from .mesh import *
-from .units import *
-from .models import *
 from .mhd_io import *
+from .models import *
+from .psi_io import *
+from .units import *
 
 __all__ = [*psi_io.__all__, *mesh.__all__, *units.__all__, *models.__all__, *mhd_io.__all__]
 
 try:
-    from importlib.metadata import version as _pkg_version
     from importlib.metadata import PackageNotFoundError
+    from importlib.metadata import version as _pkg_version
     from pathlib import Path
 
     __version__ = _pkg_version("psi-io")  # type: ignore[assignment]
-except PackageNotFoundError as e:  # dev/editable without metadata
+except PackageNotFoundError:  # dev/editable without metadata
     try:
         import tomllib  # Python 3.11+
     except ModuleNotFoundError:  # pragma: no cover

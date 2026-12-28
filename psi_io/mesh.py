@@ -112,19 +112,23 @@ __all__ = [
     "remesh_array",
 ]
 
-import functools
-import numbers
+from collections.abc import Callable
+from collections.abc import Generator
+from collections.abc import Iterable
+from collections.abc import Sequence
 from collections.abc import Sequence as ABCSequence
 from dataclasses import dataclass
+import functools
+import numbers
 from types import MappingProxyType
-from typing import Any, Union, Literal
-from collections.abc import Callable, Sequence, Generator, Iterable
+from typing import Any
+from typing import Literal
+from typing import Union
 
 import numpy as np
 
-
 _MESH_CODE_REVERSE_MAPPING = MappingProxyType(
-    {"1": 1, "h": 1, "half": 1, "true": 1, "0": 0, "m": 0, "main": 0, "false": 0}
+    {"1": 1, "h": 1, "half": 1, "true": 1, "0": 0, "m": 0, "main": 0, "false": 0},
 )
 """String-token to integer (0/1) lookup used to validate per-axis sequence mesh codes.
 
@@ -497,7 +501,7 @@ class Mesh:
         if isinstance(other, Mesh):
             if self.ndim != other.ndim:
                 raise ValueError(
-                    f"Cannot compare MeshCodes with different ndim: {self.ndim} vs {other.ndim}."
+                    f"Cannot compare MeshCodes with different ndim: {self.ndim} vs {other.ndim}.",
                 )
             return self.code < other.code
         if isinstance(other, int):
@@ -805,7 +809,7 @@ class Mesh:
         mask = (1 << self.ndim) - 1
         if strict and (~self.code & mask) & target.code:
             raise ValueError(
-                f"Cannot remesh from {self} to {target}: main → half transitions are not supported."
+                f"Cannot remesh from {self} to {target}: main → half transitions are not supported.",
             )
         return tuple(Mesh(self.code & (~target.code & mask), self.ndim))
 
@@ -852,7 +856,7 @@ def _average_adjacent(arr: np.ndarray, axis: int) -> np.ndarray:
     if arr.shape[axis] < 2:
         raise ValueError(
             f"Cannot remesh axis {axis} with size {arr.shape[axis]}."
-            f" Need at least 2 elements to average adjacent pairs."
+            f" Need at least 2 elements to average adjacent pairs.",
         )
     slc_lo = [slice(None)] * arr.ndim
     slc_hi = [slice(None)] * arr.ndim
@@ -862,7 +866,9 @@ def _average_adjacent(arr: np.ndarray, axis: int) -> np.ndarray:
 
 
 def _remesh_array(
-    data: np.ndarray, remesh: Iterable[bool] | bool, order: ArrayOrdering = "F"
+    data: np.ndarray,
+    remesh: Iterable[bool] | bool,
+    order: ArrayOrdering = "F",
 ) -> np.ndarray:
     """Apply adjacent-element averaging on each axis where *remesh* is ``True``.
 

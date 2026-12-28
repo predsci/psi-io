@@ -58,55 +58,58 @@ __all__ = [
     "PsiData",
 ]
 
-import numbers
-import re
-import warnings
-from abc import abstractmethod, ABC
-from collections import namedtuple, UserDict
-from collections.abc import Sequence, Iterable, Collection
-from functools import partial
-from itertools import repeat, chain
-from pathlib import Path
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, ClassVar
+from abc import ABC
+from abc import abstractmethod
+from collections import UserDict
+from collections import namedtuple
+from collections.abc import Collection
+from collections.abc import Iterable
 from collections.abc import Mapping
-import numpy as np
-import h5py as h5
+from collections.abc import Sequence
+from functools import partial
+from itertools import chain
+from itertools import repeat
+import numbers
+from pathlib import Path
+import re
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+from typing import ClassVar
+from typing import Literal
+import warnings
+
 import astropy.units as u
+import h5py as h5
+import numpy as np
 from numpy.lib.recfunctions import structured_to_unstructured
 
 if TYPE_CHECKING:
-    from astropy.units.typing import UnitLike, QuantityLike
+    from astropy.units.typing import QuantityLike
+    from astropy.units.typing import UnitLike
 
 try:
     import pyhdf.SD as h4
 except ImportError:
     h4 = None
 
-from psi_io.mesh import (
-    MeshCodeType,
-    _remesh_array,
-    ArrayOrdering,
-    Mesh,
-    MeshLike,
-)
-from psi_io.models import (
-    ModelType,
-    extract_quantity_from_filepath,
-    extract_sequence_from_filepath,
-    get_model_prop_caller,
-    get_psi_scale_properties,
-    _PROP_GETTER_MAPPING,
-    _PSI_SCALE_PROPS_MAPPING,
-)
+from psi_io.mesh import ArrayOrdering
+from psi_io.mesh import Mesh
+from psi_io.mesh import MeshCodeType
+from psi_io.mesh import MeshLike
+from psi_io.mesh import _remesh_array
+from psi_io.models import _PROP_GETTER_MAPPING
+from psi_io.models import _PSI_SCALE_PROPS_MAPPING
+from psi_io.models import ModelType
+from psi_io.models import extract_quantity_from_filepath
+from psi_io.models import extract_sequence_from_filepath
+from psi_io.models import get_model_prop_caller
+from psi_io.models import get_psi_scale_properties
+from psi_io.psi_io import PSI_DATA_ID
+from psi_io.psi_io import SDC_TYPE_CONVERSIONS
+from psi_io.psi_io import PathLike
+from psi_io.psi_io import _dispatch_by_ext
+from psi_io.psi_io import _except_no_scipy
 from psi_io.units import decompose_mas_units
-from psi_io.psi_io import (
-    PathLike,
-    PSI_DATA_ID,
-    SDC_TYPE_CONVERSIONS,
-    _dispatch_by_ext,
-    _except_no_scipy,
-)
 
 
 class MetaDataWarning(UserWarning):
@@ -153,7 +156,7 @@ _HDF_EXT_MAPPING = MappingProxyType(
     {
         "h4": ".hdf",
         "h5": ".h5",
-    }
+    },
 )
 """Mapping from HDF version string to file extension.
 
@@ -202,7 +205,7 @@ _DATA_SLOTS = _BASE_SLOTS + ("_filepath", "_sequence", "_model", "_scales", "_ic
 
 
 METADATA_SCHEMA = dict.fromkeys(
-    ["name", "desc", "unit", "scalar", "mesh", "order", "sequence", "model", "scales"]
+    ["name", "desc", "unit", "scalar", "mesh", "order", "sequence", "model", "scales"],
 )
 """Template dictionary of recognized HDF dataset-level metadata keys.
 
@@ -238,7 +241,7 @@ SCALES_SCHEMA = dict.fromkeys(
         "name",
         "desc",
         "unit",
-    ]
+    ],
 )
 """Template dictionary of recognized HDF scale-dataset metadata keys.
 
@@ -495,7 +498,7 @@ def _parse_islice_args(
             raise ValueError(f"Slice argument {arg!r} yields an empty dimension.")
         if step != 1:
             raise ValueError(
-                f"Slice argument {arg!r} has a step size of {step}, but only step=1 is supported."
+                f"Slice argument {arg!r} has a step size of {step}, but only step=1 is supported.",
             )
         yield slice_
 
@@ -614,7 +617,7 @@ def _apply_units(data: u.Quantity, unit: UnitLike | None) -> u.Quantity:
     return data.to(unit)
 
 
-def _cast_to_slice(input: None | numbers.Integral | slice | Sequence) -> slice:
+def _cast_to_slice(input: numbers.Integral | slice | Sequence | None) -> slice:
     """Convert a dimension index argument to a :class:`slice` object.
 
     Parameters
@@ -654,15 +657,14 @@ def _cast_to_slice(input: None | numbers.Integral | slice | Sequence) -> slice:
     """
     if input is None:
         return slice(None)
-    elif isinstance(input, numbers.Integral):
+    if isinstance(input, numbers.Integral):
         index = int(input)
         return slice(index, None) if index == -1 else slice(index, index + 1)
-    elif isinstance(input, slice):
+    if isinstance(input, slice):
         return input
-    elif isinstance(input, Collection):
+    if isinstance(input, Collection):
         return slice(*input)
-    else:
-        raise TypeError(f"Invalid slice argument: {input!r}. Expected int or 2-element sequence.")
+    raise TypeError(f"Invalid slice argument: {input!r}. Expected int or 2-element sequence.")
 
 
 # =============================================================================
@@ -805,11 +807,10 @@ class _HdfArray(ABC):
             args = args[::-1]
         if self._vcache is not None:
             return self._vcache[args]
-        else:
-            odata = self.dataset[args]
-            if self._cache and odata.shape == self._shape:
-                self._vcache = odata
-            return odata
+        odata = self.dataset[args]
+        if self._cache and odata.shape == self._shape:
+            self._vcache = odata
+        return odata
 
     def select(self, id_: str) -> Sequence:
         """Return the HDF dataset or sub-dataset identified by *id_*.
@@ -1026,7 +1027,7 @@ class _HdfArray(ABC):
         self._cache = method and method.lower()
         if self._cache not in {"lazy", "eager", None}:
             raise ValueError(
-                f"Invalid cache method: {method!r}. Expected 'lazy', 'eager', or None."
+                f"Invalid cache method: {method!r}. Expected 'lazy', 'eager', or None.",
             )
         if self._cache == "eager":
             self.load()
@@ -1092,7 +1093,7 @@ class _HdfArray(ABC):
 
     def read(
         self,
-        *args: None | int | tuple[int | None, ...] | slice,
+        *args: int | tuple[int | None, ...] | slice | None,
         unit: str | UnitLike | None = None,
         mesh: MeshLike | None = None,
         order: ArrayOrdering | None = None,
@@ -1291,14 +1292,7 @@ class _HdfScale(_HdfArray, ABC):
             self.name[0] == "t"
             and not self.mesh
             and not np.isclose(self.read(0)[0], 0 * self.unit, rtol=0.0, atol=1e-12)
-        ):
-            warnings.warn(
-                f"{self.__class__.__name__}({self}) has a main-mesh stagger but non-zero values at the inner boundary. "
-                f"Check that the correct mesh code is declared at instantiation or written to the HDF dataset's attribute mapping.",
-                MetaDataWarning,
-                stacklevel=3,
-            )
-        elif (
+        ) or (
             self.name[0] == "p"
             and not self.mesh
             and not np.isclose(self.read(0)[0], 0 * self.unit, rtol=0.0, atol=1e-12)
@@ -1324,7 +1318,12 @@ class _HdfScale(_HdfArray, ABC):
         return {**native_attrs, **combined_attrs}
 
     def _set_metadata(
-        self, *, name: str, unit: str = "", desc: str = "", validate: bool = False
+        self,
+        *,
+        name: str,
+        unit: str = "",
+        desc: str = "",
+        validate: bool = False,
     ) -> None:
         """Apply resolved metadata to instance attributes for a scale array."""
         self._name: str = str(name)
@@ -1394,7 +1393,7 @@ class _HdfData(_HdfArray, ABC):
         if ifile.suffix != _HDF_EXT_MAPPING[hdfv]:
             raise ValueError(
                 f"File '{ifile}' does not have the correct extension for "
-                f"{self._HDFN} files (expected '{_HDF_EXT_MAPPING[hdfv]}' extension)."
+                f"{self._HDFN} files (expected '{_HDF_EXT_MAPPING[hdfv]}' extension).",
             )
 
         self._filepath: Path = ifile
@@ -1580,7 +1579,7 @@ class _HdfData(_HdfArray, ABC):
 
     def read(
         self,
-        *args: None | int | tuple[int | None, ...] | slice,
+        *args: int | tuple[int | None, ...] | slice | None,
         unit: str | UnitLike | None = None,
         mesh: MeshLike | None = None,
         order: ArrayOrdering | None = None,
@@ -1712,7 +1711,9 @@ class _HdfData(_HdfArray, ABC):
             from astropy.table import QTable
 
             positions = QTable(
-                data, names=self.scales._fields, units=[scale.unit for scale in self.scales]
+                data,
+                names=self.scales._fields,
+                units=[scale.unit for scale in self.scales],
             )
             positions = structured_to_unstructured(positions.as_array())
 
@@ -1739,7 +1740,9 @@ class _HdfData(_HdfArray, ABC):
             if self.data_cached:
                 arr = self._vcache[:].T if self._reverse else self._vcache[:]
                 self._icache = RegularGridInterpolator(
-                    [scale[:] for scale in self.scales], arr, **kwargs
+                    [scale[:] for scale in self.scales],
+                    arr,
+                    **kwargs,
                 )
             else:
                 data, *scales = self.vslice(*vslice_args, bounds_error=bounds_error, order="C")
@@ -1832,7 +1835,9 @@ class _HdfData(_HdfArray, ABC):
                     and svalue[0] > remeshed_scales[i][1]
                 ):
                     slice_args[i] = slice(
-                        slice_args[i].start + 1, slice_args[i].stop, slice_args[i].step
+                        slice_args[i].start + 1,
+                        slice_args[i].stop,
+                        slice_args[i].step,
                     )
                     remeshed_scales[i] = remeshed_scales[i][1:]
                 if (
@@ -1841,7 +1846,9 @@ class _HdfData(_HdfArray, ABC):
                     and svalue[-1] < remeshed_scales[i][-2]
                 ):
                     slice_args[i] = slice(
-                        slice_args[i].start, slice_args[i].stop - 1, slice_args[i].step
+                        slice_args[i].start,
+                        slice_args[i].stop - 1,
+                        slice_args[i].step,
                     )
                     remeshed_scales[i] = remeshed_scales[i][:-1]
             if bounds_error:
@@ -1851,7 +1858,7 @@ class _HdfData(_HdfArray, ABC):
                     and svalue[0] < remeshed_scales[i][0]
                 ):
                     raise ValueError(
-                        f"Value {svalue[0]} is below the interpolation range {remeshed_scales[i][0]}."
+                        f"Value {svalue[0]} is below the interpolation range {remeshed_scales[i][0]}.",
                     )
                 if (
                     svalue[-1] is not None
@@ -1859,7 +1866,7 @@ class _HdfData(_HdfArray, ABC):
                     and svalue[-1] > remeshed_scales[i][-1]
                 ):
                     raise ValueError(
-                        f"Value {svalue[-1]} is above the interpolation range {remeshed_scales[i][-1]}."
+                        f"Value {svalue[-1]} is above the interpolation range {remeshed_scales[i][-1]}.",
                     )
 
         pre_slice_data = _apply_units(self._read(*slice_args, remesh=remesh), unit)
@@ -2165,7 +2172,7 @@ class H4Data(_H4ArrayMixin, _HdfData):
             *(
                 H4Scale(self, dim_label, cache=self._cache, name=scale)
                 for (dim_label, dim_proxy), scale in zip(dims, Scales._fields)
-            )
+            ),
         )
 
 
@@ -2221,7 +2228,7 @@ class H5Data(_H5ArrayMixin, _HdfData):
             *(
                 H5Scale(self, dim.label, cache=self._cache, name=scale)
                 for dim, scale in zip(dims, Scales._fields)
-            )
+            ),
         )
 
 

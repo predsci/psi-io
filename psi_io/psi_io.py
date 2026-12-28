@@ -50,45 +50,48 @@ Read a 3D PSI-style HDF5 file:
 from __future__ import annotations
 
 __all__ = [
-    "read_hdf_meta",
-    "read_rtp_meta",
+    "convert",
+    "convert_psih4_to_psih5",
     "get_scales_1d",
     "get_scales_2d",
     "get_scales_3d",
-    "read_hdf_by_index",
-    "read_hdf_by_value",
-    "read_hdf_by_ivalue",
-    "np_interpolate_slice_from_hdf",
-    "sp_interpolate_slice_from_hdf",
-    "interpolate_positions_from_hdf",
     "instantiate_linear_interpolator",
     "interpolate_point_from_1d_slice",
     "interpolate_point_from_2d_slice",
-    "read_hdf_data",
+    "interpolate_positions_from_hdf",
+    "np_interpolate_slice_from_hdf",
     "rdhdf_1d",
     "rdhdf_2d",
     "rdhdf_3d",
-    "write_hdf_data",
-    "write_hdf_meta",
+    "read_hdf_by_index",
+    "read_hdf_by_ivalue",
+    "read_hdf_by_value",
+    "read_hdf_data",
+    "read_hdf_meta",
+    "read_rtp_meta",
+    "sp_interpolate_slice_from_hdf",
     "wrhdf_1d",
     "wrhdf_2d",
     "wrhdf_3d",
-    "convert",
-    "convert_psih4_to_psih5",
+    "write_hdf_data",
+    "write_hdf_meta",
 ]
 
+from collections import namedtuple
+from collections.abc import Callable
+from collections.abc import Mapping
+from collections.abc import Sequence
 import importlib.util
 import math
 import numbers
-import warnings
-from collections import namedtuple
 from pathlib import Path
 from types import MappingProxyType
-from typing import Literal, Any
-from collections.abc import Sequence, Callable, Mapping
+from typing import Any
+from typing import Literal
+import warnings
 
-import numpy as np
 import h5py as h5
+import numpy as np
 
 # -----------------------------------------------------------------------------
 # Optional Imports and Import Checking
@@ -118,7 +121,7 @@ try:
             "b": {1: h4.SDC.UINT8},
             "U": h4.SDC.CHAR,
             "S": h4.SDC.CHAR,
-        }
+        },
     )
     """
         Helper dictionary mapping :class:`~numpy.dtype` kinds to HDF4 SDC types.
@@ -153,7 +156,6 @@ def _except_no_pyhdf():
     """
     if not H4_AVAILABLE:
         raise ImportError("The pyhdf package is required to read/write HDF4 .hdf files!")
-    return
 
 
 def _except_no_scipy():
@@ -174,7 +176,6 @@ def _except_no_scipy():
     """
     if not SCIPY_AVAILABLE:
         raise ImportError("The scipy package is required for the interpolation routines!")
-    return
 
 
 SDC_TYPE_CONVERSIONS = MappingProxyType(
@@ -189,7 +190,7 @@ SDC_TYPE_CONVERSIONS = MappingProxyType(
         23: np.dtype("uint16"),
         24: np.dtype("int32"),
         25: np.dtype("uint32"),
-    }
+    },
 )
 """Helper dictionary for mapping HDF4 types to numpy dtypes"""
 
@@ -199,7 +200,7 @@ PSI_DATA_ID = MappingProxyType({"h4": "Data-Set-2", "h5": "Data"})
 
 
 PSI_SCALE_ID = MappingProxyType(
-    {"h4": ("fakeDim0", "fakeDim1", "fakeDim2"), "h5": ("dim1", "dim2", "dim3")}
+    {"h4": ("fakeDim0", "fakeDim1", "fakeDim2"), "h5": ("dim1", "dim2", "dim3")},
 )
 """Mapping of PSI standard scale names for HDF4 and HDF5 files"""
 
@@ -300,7 +301,7 @@ def _dtype_to_sdc(dtype: np.dtype):
                 f"Supported kinds are: {set(DTYPE_TO_SDC.keys())}"
             )
             raise KeyError(msg) from e
-        elif dtype.itemsize not in DTYPE_TO_SDC[dtype.kind]:
+        if dtype.itemsize not in DTYPE_TO_SDC[dtype.kind]:
             msg = (
                 f"Unsupported itemsize '{dtype.itemsize}' for dtype kind '{dtype.kind}' in HDF4. "
                 f"Supported itemsizes are: {set(DTYPE_TO_SDC[dtype.kind].keys())}"
@@ -310,7 +311,11 @@ def _dtype_to_sdc(dtype: np.dtype):
 
 
 def _dispatch_by_ext(
-    ifile: PathLike, hdf4_func: Callable, hdf5_func: Callable, *args: Any, **kwargs: Any
+    ifile: PathLike,
+    hdf4_func: Callable,
+    hdf5_func: Callable,
+    *args: Any,
+    **kwargs: Any,
 ):
     """
     Dispatch function to call HDF4 or HDF5 specific functions based on file extension.
@@ -628,7 +633,12 @@ def wrhdf_2d(hdf_filename: PathLike, x: np.ndarray, y: np.ndarray, f: np.ndarray
 
 
 def wrhdf_3d(
-    hdf_filename: PathLike, x: np.ndarray, y: np.ndarray, z: np.ndarray, f: np.ndarray, **kwargs
+    hdf_filename: PathLike,
+    x: np.ndarray,
+    y: np.ndarray,
+    z: np.ndarray,
+    f: np.ndarray,
+    **kwargs,
 ) -> None:
     """Write a 3D PSI-style HDF5 or HDF4 file.
 
@@ -876,7 +886,6 @@ def read_hdf_meta(ifile: PathLike, /, dataset_id: str | None = None) -> list[Hdf
     >>> len(meta[0].scales)                 # one HdfScaleMeta per dimension
     3
     """
-
     return _dispatch_by_ext(ifile, _read_h4_meta, _read_h5_meta, dataset_id=dataset_id)
 
 
@@ -978,7 +987,11 @@ def read_hdf_data(
     ((255,), (142,), (299,))
     """
     return _dispatch_by_ext(
-        ifile, _read_h4_data, _read_h5_data, dataset_id=dataset_id, return_scales=return_scales
+        ifile,
+        _read_h4_data,
+        _read_h5_data,
+        dataset_id=dataset_id,
+        return_scales=return_scales,
     )
 
 
@@ -1486,7 +1499,10 @@ def write_hdf_data(
 
 
 def write_hdf_meta(
-    ifile: PathLike, /, meta: Mapping[str, Mapping[str, Any]] | None = None, **kwargs
+    ifile: PathLike,
+    /,
+    meta: Mapping[str, Mapping[str, Any]] | None = None,
+    **kwargs,
 ) -> Path:
     """
     Add or update attributes on an existing HDF4 (.hdf) or HDF5 (.h5) file.
@@ -1842,7 +1858,10 @@ def sp_interpolate_slice_from_hdf(*xi, **kwargs):
         and set(kwargs) <= {"dataset_id"}
     ):
         slice_, *scales = np_interpolate_slice_from_hdf(
-            filepath, *args, bounds_error=True, **kwargs
+            filepath,
+            *args,
+            bounds_error=True,
+            **kwargs,
         )
         return np.asarray(slice_, dtype=np.float64)[()], *scales
     result = read_hdf_by_value(filepath, *args, **kwargs)
@@ -1945,18 +1964,17 @@ def np_interpolate_slice_from_hdf(
         return _np_linear_interpolation(xi, scales, f_).T, *[
             yi[1] for yi in zip(xi, scales) if yi[0] is None
         ]
-    elif slice_type == 2:
+    if slice_type == 2:
         return _np_bilinear_interpolation(xi, scales, f_).T, *[
             yi[1] for yi in zip(xi, scales) if yi[0] is None
         ]
-    elif slice_type == 3:
+    if slice_type == 3:
         return _np_trilinear_interpolation(xi, scales, f_).T, *[
             yi[1] for yi in zip(xi, scales) if yi[0] is None
         ]
-    else:
-        raise ValueError(
-            "Not a valid number of dimensions for supported linear interpolation methods"
-        )
+    raise ValueError(
+        "Not a valid number of dimensions for supported linear interpolation methods",
+    )
 
 
 def interpolate_positions_from_hdf(ifile, *xi, **kwargs):
@@ -2230,7 +2248,7 @@ def _get_scales_nd_h5(
             if dim:
                 scales.append(dim[0][:])
             else:
-                raise ValueError(f"Dimension has no scale associated with it.")
+                raise ValueError("Dimension has no scale associated with it.")
     return tuple(scales)
 
 
@@ -2842,7 +2860,10 @@ def _write_h5_data(
                     if scale_name in h5file:
                         scale_name = f"{dataid}_{scale_name}"
                     h5file.create_dataset(
-                        scale_name, data=scale, dtype=scale.dtype, shape=scale.shape
+                        scale_name,
+                        data=scale,
+                        dtype=scale.dtype,
+                        shape=scale.shape,
                     )
                     h5file[dataid].dims[i].attach_scale(h5file[scale_name])
                     h5file[dataid].dims[i].label = scale_name
@@ -2859,17 +2880,19 @@ def _write_h5_data(
                 except TypeError as e:
                     if strict:
                         raise TypeError(
-                            f"Failed to set attribute '{key}' on dataset '{dataid}'"
+                            f"Failed to set attribute '{key}' on dataset '{dataid}'",
                         ) from e
-                    else:
-                        msg = f"Failed to set attribute '{key}' on dataset '{dataid}'; skipping."
-                        warnings.warn(msg, UserWarning, stacklevel=4)
+                    msg = f"Failed to set attribute '{key}' on dataset '{dataid}'; skipping."
+                    warnings.warn(msg, UserWarning, stacklevel=4)
 
     return ifile
 
 
 def _write_h4_meta(
-    ifile: PathLike, /, meta: Mapping[str, Mapping[str, Any]] | None = None, **kwargs
+    ifile: PathLike,
+    /,
+    meta: Mapping[str, Mapping[str, Any]] | None = None,
+    **kwargs,
 ) -> Path:
     """HDF4 (.hdf) version of :func:`write_hdf_meta`."""
     file_attrs = [(k, *_h4_attribute(v)) for k, v in kwargs.items()]
@@ -2896,7 +2919,10 @@ def _write_h4_meta(
 
 
 def _write_h5_meta(
-    ifile: PathLike, /, meta: Mapping[str, Mapping[str, Any]] | None = None, **kwargs
+    ifile: PathLike,
+    /,
+    meta: Mapping[str, Mapping[str, Any]] | None = None,
+    **kwargs,
 ) -> Path:
     """HDF5 (.h5) version of :func:`write_hdf_meta`."""
     metadata = dict(meta or {})
@@ -3058,7 +3084,9 @@ def _np_trilinear_interpolation(xi, scales, values):
 
 
 def _check_index_ranges(
-    arr_size: int, i0: int | np.integer, i1: int | np.integer
+    arr_size: int,
+    i0: int | np.integer,
+    i1: int | np.integer,
 ) -> tuple[int, int]:
     """
     Adjust index ranges to ensure they cover at least two indices.
@@ -3095,10 +3123,9 @@ def _check_index_ranges(
     i0, i1 = int(i0), int(i1)
     if i0 == 0:
         return (i0, i1 + 2) if i1 == 0 else (i0, i1 + 1)
-    elif i0 == arr_size:
+    if i0 == arr_size:
         return i0 - 2, i1
-    else:
-        return i0 - 1, i1 + 1
+    return i0 - 1, i1 + 1
 
 
 def _cast_shape_tuple(input: int | Sequence[int]) -> tuple[int, ...]:
@@ -3130,10 +3157,9 @@ def _cast_shape_tuple(input: int | Sequence[int]) -> tuple[int, ...]:
     """
     if isinstance(input, int):
         return (input,)
-    elif isinstance(input, Sequence):
+    if isinstance(input, Sequence):
         return tuple(int(i) for i in input)
-    else:
-        raise TypeError("Input must be an integer or an iterable of integers.")
+    raise TypeError("Input must be an integer or an iterable of integers.")
 
 
 def _parse_index_inputs(input: int | slice | Sequence[int | None] | None, dimsize: int) -> slice:
@@ -3181,7 +3207,7 @@ def _parse_index_inputs(input: int | slice | Sequence[int | None] | None, dimsiz
     """
     if input is None:
         return slice(None)
-    elif isinstance(input, numbers.Integral):
+    if isinstance(input, numbers.Integral):
         index = int(input)
         if index < 0:
             index += dimsize
@@ -3189,12 +3215,11 @@ def _parse_index_inputs(input: int | slice | Sequence[int | None] | None, dimsiz
             msg = f"index {int(input)} is out of range for a dimension of size {dimsize}"
             raise IndexError(msg)
         return slice(index, index + 1)
-    elif isinstance(input, slice):
+    if isinstance(input, slice):
         return slice(*input.indices(dimsize))
-    elif isinstance(input, Sequence):
+    if isinstance(input, Sequence):
         return slice(*slice(*input).indices(dimsize))
-    else:
-        raise TypeError("Unsupported input type for slicing.")
+    raise TypeError("Unsupported input type for slicing.")
 
 
 def _parse_value_inputs(scale: np.ndarray | None, value, scale_exists: bool = True) -> slice:
@@ -3246,18 +3271,18 @@ def _parse_value_inputs(scale: np.ndarray | None, value, scale_exists: bool = Tr
     if np.ndim(value) == 0:
         insert_index = np.searchsorted(dim, value)
         return slice(*_check_index_ranges(dim.size, insert_index, insert_index))
-    else:
-        temp_range = list(value)
-        if temp_range[0] is None:
-            temp_range[0] = -np.inf
-        if temp_range[-1] is None:
-            temp_range[-1] = np.inf
-        insert_indices = np.searchsorted(dim, temp_range)
-        return slice(*_check_index_ranges(dim.size, *insert_indices))
+    temp_range = list(value)
+    if temp_range[0] is None:
+        temp_range[0] = -np.inf
+    if temp_range[-1] is None:
+        temp_range[-1] = np.inf
+    insert_indices = np.searchsorted(dim, temp_range)
+    return slice(*_check_index_ranges(dim.size, *insert_indices))
 
 
 def _parse_ivalue_inputs(
-    dimsize: int, input: numbers.Real | Sequence[numbers.Real | None] | None
+    dimsize: int,
+    input: numbers.Real | Sequence[numbers.Real | None] | None,
 ) -> slice:
     """
     Parse a sub-index value or range into a slice over a dimension of a given size.
@@ -3303,7 +3328,7 @@ def _parse_ivalue_inputs(
     """
     if input is None:
         return slice(None)
-    elif isinstance(input, numbers.Real):
+    if isinstance(input, numbers.Real):
         lo, hi = math.floor(input), math.ceil(input)
     elif isinstance(input, Sequence):
         lo, hi = math.floor(min(input)), math.ceil(max(input))

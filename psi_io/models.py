@@ -353,7 +353,6 @@ cell corners, which are equivalent to cell centers on the dual grid.
 
 See Also
 --------
-
 :mod:`psi_io.mesh` :
     Defines :class:`~psi_io.mesh.Mesh` and the mesh normalization helpers.
 :mod:`psi_io.units` :
@@ -366,36 +365,36 @@ See Also
 from __future__ import annotations
 
 __all__ = [
+    "extract_quantity_from_filepath",
+    "extract_sequence_from_filepath",
     "get_mas_quantity_properties",
     "get_pot3d_quantity_properties",
     "get_psi_scale_properties",
     "parse_psi_filename_schema",
-    "extract_quantity_from_filepath",
-    "extract_sequence_from_filepath",
 ]
 
-import re
-from dataclasses import dataclass, asdict
+from collections.abc import Callable
+from dataclasses import asdict
+from dataclasses import dataclass
 from pathlib import Path
+import re
 from types import MappingProxyType
 from typing import Literal
-from collections.abc import Callable
 
 import astropy.units as u
 
-from psi_io.mesh import ArrayOrdering, Mesh
-from psi_io.units import (
-    MAS_v,
-    MAS_b,
-    MAS_j,
-    MAS_t,
-    MAS_n,
-    MAS_p,
-    MAS_heat,
-    POT3D_b,
-    PSI_rsun,
-    PSI_angle,
-)
+from psi_io.mesh import ArrayOrdering
+from psi_io.mesh import Mesh
+from psi_io.units import MAS_b
+from psi_io.units import MAS_heat
+from psi_io.units import MAS_j
+from psi_io.units import MAS_n
+from psi_io.units import MAS_p
+from psi_io.units import MAS_t
+from psi_io.units import MAS_v
+from psi_io.units import POT3D_b
+from psi_io.units import PSI_angle
+from psi_io.units import PSI_rsun
 
 
 @dataclass(frozen=True, repr=True)
@@ -755,15 +754,23 @@ _MAS_QUANTITY_PROPS_MAPPING = MappingProxyType(
         "rho": ModelProps("rho", "MAS Density", MAS_n, True, 0b111),
         "p": ModelProps("p", "MAS Pressure", MAS_p, True, 0b111),
         "ep": ModelProps(
-            "ep", "MAS Wave Energy Density (Parallel to the Field)", MAS_p, True, 0b111
+            "ep",
+            "MAS Wave Energy Density (Parallel to the Field)",
+            MAS_p,
+            True,
+            0b111,
         ),
         "em": ModelProps(
-            "em", "MAS Wave Energy Density (Anti-Parallel to the Field)", MAS_p, True, 0b111
+            "em",
+            "MAS Wave Energy Density (Anti-Parallel to the Field)",
+            MAS_p,
+            True,
+            0b111,
         ),
         "zp": ModelProps("zp", "MAS Outward Propagating Wave Amplitude", MAS_v, True, 0b111),
         "zm": ModelProps("zm", "MAS Inward Propagating Wave Amplitude", MAS_v, True, 0b111),
         "heat": ModelProps("heat", "MAS Local Coronal Heating Rate", MAS_heat, True, 0b111),
-    }
+    },
 )
 """Read-only mapping from MAS quantity name to its :class:`ModelProps` descriptor."""
 
@@ -807,7 +814,7 @@ def get_mas_quantity_properties(variable: MasQuantities) -> ModelProps:
     except KeyError:
         raise ValueError(
             f"Invalid variable {variable!r} for MAS model. "
-            f"Valid options are: {', '.join(_MAS_QUANTITY_PROPS_MAPPING.keys())}"
+            f"Valid options are: {', '.join(_MAS_QUANTITY_PROPS_MAPPING.keys())}",
         ) from None
 
 
@@ -851,7 +858,7 @@ _POT3D_QUANTITY_PROPS_MAPPING = MappingProxyType(
         "br": ModelProps("br", "POT3D Magnetic Field (Radial Component)", POT3D_b, False, 0b011),
         "bt": ModelProps("bt", "POT3D Magnetic Field (Theta Component)", POT3D_b, False, 0b101),
         "bp": ModelProps("bp", "POT3D Magnetic Field (Phi Component)", POT3D_b, False, 0b110),
-    }
+    },
 )
 """Read-only mapping from POT3D quantity name to its :class:`ModelProps` descriptor."""
 
@@ -891,7 +898,7 @@ def get_pot3d_quantity_properties(variable: Pot3dQuantities) -> ModelProps:
     except KeyError:
         raise ValueError(
             f"Invalid variable {variable!r} for POT3D model. "
-            f"Valid options are: {', '.join(_POT3D_QUANTITY_PROPS_MAPPING.keys())}"
+            f"Valid options are: {', '.join(_POT3D_QUANTITY_PROPS_MAPPING.keys())}",
         ) from None
 
 
@@ -929,7 +936,7 @@ _BASE_SCALE_PROPS_MAPPING = MappingProxyType(
             "PSI Phi Scale (Longitude)",
             PSI_angle,
         ),
-    }
+    },
 )
 """Read-only mapping from coordinate scale label to its :class:`ScaleProps` descriptor."""
 
@@ -939,7 +946,7 @@ _PSI_SCALE_PROPS_MAPPING = MappingProxyType(
         "radius": _BASE_SCALE_PROPS_MAPPING["r"],
         "theta": _BASE_SCALE_PROPS_MAPPING["t"],
         "phi": _BASE_SCALE_PROPS_MAPPING["p"],
-    }
+    },
 )
 """Read-only mapping from coordinate scale label to its :class:`ScaleProps` descriptor.
 
@@ -986,7 +993,7 @@ def get_psi_scale_properties(variable: PsiScales) -> ScaleProps:
     except KeyError:
         raise ValueError(
             f"Invalid variable {variable!r} for PSI coordinate scale. "
-            f"Valid options are: {', '.join(_PSI_SCALE_PROPS_MAPPING.keys())}"
+            f"Valid options are: {', '.join(_PSI_SCALE_PROPS_MAPPING.keys())}",
         ) from None
 
 
@@ -1009,7 +1016,7 @@ _PROP_GETTER_MAPPING = MappingProxyType(
     {
         "mas": get_mas_quantity_properties,
         "pot3d": get_pot3d_quantity_properties,
-    }
+    },
 )
 """Read-only mapping from model label to its :class:`ModelProps` getter function."""
 
@@ -1049,7 +1056,7 @@ def get_model_prop_caller(model: ModelType) -> Callable:
         return _PROP_GETTER_MAPPING[model.lower()]
     except KeyError:
         raise ValueError(
-            f"Invalid model '{model}'. Valid options are: {', '.join(_PROP_GETTER_MAPPING.keys())}"
+            f"Invalid model '{model}'. Valid options are: {', '.join(_PROP_GETTER_MAPPING.keys())}",
         ) from None
 
 
@@ -1105,7 +1112,8 @@ False
 """
 
 _SUFFIX_PATTERN = re.compile(
-    rf"(?<![a-zA-Z])({MATCH_QUANTITIES})(\d{{3}}(?:\d{{3}})?)$", re.IGNORECASE
+    rf"(?<![a-zA-Z])({MATCH_QUANTITIES})(\d{{3}}(?:\d{{3}})?)$",
+    re.IGNORECASE,
 )
 
 
@@ -1150,7 +1158,9 @@ def extract_quantity_from_filepath(ifile: Path, default: str | None = None) -> s
     'br'
     """
     match = _SUFFIX_PATTERN.search(ifile.stem) or re.search(
-        rf"(?<![a-zA-Z])({MATCH_QUANTITIES})(?![a-zA-Z])", ifile.stem, re.IGNORECASE
+        rf"(?<![a-zA-Z])({MATCH_QUANTITIES})(?![a-zA-Z])",
+        ifile.stem,
+        re.IGNORECASE,
     )
     return match.group(1).lower() if match else default
 
@@ -1248,7 +1258,7 @@ def parse_psi_filename_schema(ifile: Path):
         raise ValueError(
             f"Filename '{ifile.name}' does not match expected MAS filename schema: "
             f"'<quantity><sequence>'. Valid quantities are: {', '.join(_MAS_QUANTITY_PROPS_MAPPING.keys())}. "
-            f"Sequence should be a 3 or 6 digit number."
+            f"Sequence should be a 3 or 6 digit number.",
         )
     quantity, sequence = matches.groups()
     return quantity.lower(), int(sequence)
