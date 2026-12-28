@@ -248,8 +248,8 @@ def decompose_mas_units(quantity: u.Quantity) -> u.Quantity:
     --------
     >>> import astropy.units as u
     >>> from psi_io.units import decompose_mas_units
-    >>> decompose_mas_units(1.0 * u.J)       # doctest: +ELLIPSIS
-    <Quantity 1.e+07 erg>
+    >>> decompose_mas_units(1.0 * u.J)
+    <Quantity 10000000. cm2 g / s2>
     """
     return quantity.decompose(bases=list(FAVORED_UNITS))
 

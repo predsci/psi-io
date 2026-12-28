@@ -726,7 +726,7 @@ def wrhdf_3d(hdf_filename: PathLike,
 
 
 def get_scales_1d(filename: PathLike
-                  ) -> np.ndarray:
+                  ) -> tuple[np.ndarray]:
     """Return the coordinate scale of a 1D PSI-style HDF5 or HDF4 dataset.
 
     Does not load the data array, so this is efficient for large files.
@@ -738,15 +738,15 @@ def get_scales_1d(filename: PathLike
 
     Returns
     -------
-    x : np.ndarray
-        1D coordinate scale array.
+    out : tuple[np.ndarray]
+        A 1-tuple holding the 1D coordinate scale array.
 
     Examples
     --------
     >>> from psi_io import get_scales_1d
     >>> from psi_data import fetch_example_radial_scale
     >>> filepath = fetch_example_radial_scale()
-    >>> x = get_scales_1d(filepath)
+    >>> (x,) = get_scales_1d(filepath)
     >>> x.ndim
     1
     """
