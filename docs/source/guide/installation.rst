@@ -18,7 +18,7 @@ To get started with **psi-io**, you can install it directly from PyPI:
 
 Required Dependencies
 ----------------------
-- `Python >= 3.8 <https://www.python.org/>`_
+- `Python >= 3.10 <https://www.python.org/>`_
 - `numpy <https://numpy.org/>`_
 - `h5py <https://docs.h5py.org/en/stable/>`_
 - `Astropy <https://www.astropy.org/>`_
